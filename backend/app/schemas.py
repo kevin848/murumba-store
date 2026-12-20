@@ -22,6 +22,7 @@ class LoginChallengeResponse(BaseModel):
     otp_required: Literal[True] = True
     challenge_token: str
     destination: str
+    test_code: str | None = None
 
 
 class LoginOTPVerify(BaseModel):

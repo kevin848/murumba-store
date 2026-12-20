@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_from_email: str = ""
     frontend_url: str = "http://localhost:5173"
+    otp_test_mode: bool = False
 
     model_config = SettingsConfigDict(
         env_file=".env",

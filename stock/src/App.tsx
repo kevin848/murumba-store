@@ -120,7 +120,7 @@ export function App() {
   const [password, setPassword] = useState('')
   const [loginError, setLoginError] = useState('')
   const [loggingIn, setLoggingIn] = useState(false)
-  const [otpChallenge, setOtpChallenge] = useState<{ challenge_token: string; destination: string } | null>(null)
+  const [otpChallenge, setOtpChallenge] = useState<{ challenge_token: string; destination: string; test_code?: string | null } | null>(null)
   const [otpCode, setOtpCode] = useState('')
 
   // Domain state
@@ -245,7 +245,7 @@ export function App() {
     setLoggingIn(true)
     setLoginError('')
     try {
-      const res = await apiRequest<{ challenge_token: string; destination: string }>('/api/auth/login', {
+      const res = await apiRequest<{ challenge_token: string; destination: string; test_code?: string | null }>('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ username: uName, password: pwd }),
       })
