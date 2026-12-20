@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Database,
   Lock,
+  Menu,
   Rocket,
   ShieldCheck,
   ShoppingBag,
@@ -224,6 +225,16 @@ export function LandingPage({
             <a href="#roles">Roles</a>
             <a href="#architecture">Database</a>
           </nav>
+
+          <details className="landing-mobile-nav">
+            <summary aria-label="Page navigation"><Menu size={20} /></summary>
+            <nav aria-label="Page sections">
+              <a href="#modules" onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}>Modules</a>
+              <a href="#workflow" onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}>Workflow</a>
+              <a href="#roles" onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}>Roles</a>
+              <a href="#architecture" onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}>Database</a>
+            </nav>
+          </details>
 
           <div className="landing-nav-actions">
             {needsSetup ? (

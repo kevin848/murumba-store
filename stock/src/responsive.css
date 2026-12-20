@@ -14,7 +14,60 @@
   min-width: 0;
 }
 
+.landing-mobile-nav {
+  display: none;
+}
+
 @media (max-width: 960px) {
+  .landing-mobile-nav {
+    display: block;
+    position: relative;
+    margin-left: auto;
+  }
+  .landing-mobile-nav summary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    cursor: pointer;
+    list-style: none;
+  }
+  .landing-mobile-nav summary::-webkit-details-marker {
+    display: none;
+  }
+  .landing-mobile-nav nav {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 6px);
+    min-width: 160px;
+    padding: 6px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: var(--shadow-md);
+  }
+  .landing-mobile-nav nav a {
+    display: block;
+    padding: 12px;
+    color: var(--text);
+    text-decoration: none;
+    border-radius: 6px;
+  }
+  .landing-mobile-nav nav a:hover {
+    background: var(--surface-muted);
+  }
+  .nav-btn {
+    min-height: 44px;
+  }
+  .erp-sidebar {
+    overscroll-behavior: contain;
+  }
+  .erp-topbar {
+    padding-top: max(10px, env(safe-area-inset-top));
+  }
   .erp-shell {
     flex-direction: row;
   }
@@ -73,11 +126,21 @@
 
 @media (max-width: 600px) {
   .erp-topbar {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
   .erp-topbar > :last-child {
-    width: 100%;
-    justify-content: space-between;
+    width: auto;
+    gap: 6px !important;
+  }
+  .erp-topbar > :last-child > div {
+    display: none;
+  }
+  .erp-topbar .btn {
+    min-height: 40px;
+  }
+  .erp-topbar h2 {
+    font-size: 15px !important;
+    overflow-wrap: anywhere;
   }
   .erp-content, .landing-container {
     padding-inline: 12px;
@@ -104,6 +167,31 @@
   .toolbar-left, .toolbar {
     width: 100%;
   }
+  .toolbar-left > .input, .toolbar-left > .select {
+    width: 100% !important;
+    min-height: 44px;
+  }
+  .card-header {
+    flex-wrap: wrap;
+  }
+  .input, .select, .textarea {
+    font-size: 16px;
+    min-width: 0;
+  }
+  .table-wrap {
+    padding-bottom: 4px;
+    scrollbar-width: thin;
+  }
+  .table-wrap::before {
+    content: 'Swipe to view more columns →';
+    display: block;
+    color: var(--text-muted);
+    font-size: 11px;
+    padding: 4px 0 8px;
+  }
+  .table {
+    min-width: 520px;
+  }
   .tabs {
     max-width: 100%;
     overflow-x: auto;
@@ -115,7 +203,17 @@
     padding: 8px;
   }
   .modal-card {
+    display: flex;
+    flex-direction: column;
     max-height: 94dvh;
+  }
+  .modal-body {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .modal-header, .modal-footer {
+    flex-shrink: 0;
   }
   .modal-header, .modal-body, .modal-footer {
     padding: 12px;
@@ -132,6 +230,30 @@
     padding-block: 8px;
     gap: 8px;
     flex-wrap: wrap;
+  }
+  .landing-brand {
+    flex: 1;
+    min-width: 0;
+  }
+  .landing-nav-actions {
+    width: 100%;
+  }
+  .landing-nav-actions .btn {
+    width: 100%;
+    min-height: 44px;
+  }
+  .landing-hero-cta .btn, .landing-bottom-cta .btn {
+    width: 100%;
+    min-height: 44px;
+  }
+  .landing-section {
+    padding-block: 32px;
+  }
+  .landing-preview-kpis {
+    gap: 6px;
+  }
+  .preview-kpi {
+    padding: 8px;
   }
   .landing-brand-tag {
     display: none;
