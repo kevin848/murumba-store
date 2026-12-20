@@ -5,6 +5,8 @@ import {
   Building2,
   LayoutDashboard,
   LogOut,
+  Menu,
+  X,
   RefreshCw,
   ShoppingBag,
   Truck,
@@ -56,6 +58,16 @@ export function App() {
   const [user, setUser] = useState<User | null>(null)
   const [authChecked, setAuthChecked] = useState(() => !getToken())
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard')
+  const [menuOpen, setMenuOpen] = useState(false)
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuOpen(false)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [menuOpen])
   const [loadingData, setLoadingData] = useState(false)
   const [globalError, setGlobalError] = useState('')
 
@@ -310,7 +322,9 @@ export function App() {
 
   return (
     <div className="erp-shell">
-      <aside className="erp-sidebar">
+      {menuOpen && <button type="button" className="sidebar-scrim" aria-label="Close navigation" onClick={() => setMenuOpen(false)} />}
+      <aside id="erp-navigation" className={`erp-sidebar ${menuOpen ? 'is-open' : ''}`}>
+        <button type="button" className="sidebar-close btn btn-secondary" aria-label="Close navigation" onClick={() => setMenuOpen(false)}><X size={20} /></button>
         <div className="brand-box">
           <BrandMark className="brand-mark brand-mark-sidebar" />
           <div>
@@ -331,7 +345,7 @@ export function App() {
                     key={item.id}
                     type="button"
                     className={`nav-btn ${activeTab === item.id ? 'active' : ''}`}
-                    onClick={() => setActiveTab(item.id)}
+                    onClick={() => { setActiveTab(item.id); setMenuOpen(false) }}
                   >
                     <Icon size={17} />
                     <span>{item.label}</span>
@@ -355,6 +369,7 @@ export function App() {
 
       <div className="erp-main">
         <header className="erp-topbar">
+          <button type="button" className="menu-toggle btn btn-secondary" aria-label="Open navigation" aria-expanded={menuOpen} aria-controls="erp-navigation" onClick={() => setMenuOpen(true)}><Menu size={20} /></button>
           <div>
             <h2 style={{ fontSize: 17 }}>{pageTitle}</h2>
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
