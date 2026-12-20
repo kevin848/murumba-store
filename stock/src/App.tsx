@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   BarChart3,
   Boxes,
-  Building2,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -324,7 +323,7 @@ export function App() {
     <div className="erp-shell">
       {menuOpen && <button type="button" className="sidebar-scrim" aria-label="Close navigation" onClick={() => setMenuOpen(false)} />}
       <aside id="erp-navigation" className={`erp-sidebar ${menuOpen ? 'is-open' : ''}`}>
-        <button type="button" className="sidebar-close btn btn-secondary" aria-label="Close navigation" onClick={() => setMenuOpen(false)}><X size={20} /></button>
+        <div className="sidebar-heading">
         <div className="brand-box">
           <BrandMark className="brand-mark brand-mark-sidebar" />
           <div>
@@ -332,7 +331,10 @@ export function App() {
             <div className="brand-sub">Wholesale &amp; Distribution</div>
           </div>
         </div>
+        <button type="button" className="sidebar-close" aria-label="Close navigation" onClick={() => setMenuOpen(false)}><X size={20} /></button>
+        </div>
 
+        <nav className="sidebar-nav" aria-label="Main navigation">
         {sections.map((section) => (
           <div key={section}>
             <div className="nav-section-label">{section}</div>
@@ -345,6 +347,7 @@ export function App() {
                     key={item.id}
                     type="button"
                     className={`nav-btn ${activeTab === item.id ? 'active' : ''}`}
+                    aria-current={activeTab === item.id ? 'page' : undefined}
                     onClick={() => { setActiveTab(item.id); setMenuOpen(false) }}
                   >
                     <Icon size={17} />
@@ -354,11 +357,12 @@ export function App() {
               })}
           </div>
         ))}
+        </nav>
 
-        <div style={{ marginTop: 'auto', paddingTop: 16, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-          <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 8, paddingInline: 6 }}>
-            <Building2 size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />
-            PostgreSQL + FastAPI
+        <div className="sidebar-account">
+          <div className="sidebar-account-info">
+            <span className="sidebar-avatar" aria-hidden="true">{user.full_name.charAt(0).toUpperCase()}</span>
+            <div><strong>{user.full_name}</strong><span>{user.role}</span></div>
           </div>
           <button type="button" className="nav-btn" onClick={handleLogout}>
             <LogOut size={16} />

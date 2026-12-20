@@ -18,6 +18,85 @@
   display: none;
 }
 
+.sidebar-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 2px 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+.sidebar-heading .brand-box {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+.sidebar-nav {
+  flex: 1;
+  padding-top: 8px;
+}
+.sidebar-nav .nav-section-label {
+  color: #94a3b8;
+  padding: 18px 12px 8px;
+  letter-spacing: 0.09em;
+  font-size: 10px;
+}
+.sidebar-nav .nav-btn {
+  min-height: 44px;
+  gap: 12px;
+  padding: 10px 12px;
+  margin-bottom: 3px;
+  font-weight: 500;
+}
+.sidebar-nav .nav-btn svg {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+.sidebar-nav .nav-btn.active {
+  background: #164e48;
+  color: #a7f3d0;
+  box-shadow: inset 3px 0 #34d399;
+}
+.sidebar-account {
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 14px 2px 0;
+}
+.sidebar-account-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 8px 10px;
+  min-width: 0;
+}
+.sidebar-account-info > div {
+  min-width: 0;
+}
+.sidebar-account-info strong, .sidebar-account-info span:not(.sidebar-avatar) {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.sidebar-account-info strong {
+  color: #f8fafc;
+  font-size: 13px;
+}
+.sidebar-account-info span:not(.sidebar-avatar) {
+  color: #94a3b8;
+  font-size: 12px;
+  text-transform: capitalize;
+}
+.sidebar-avatar {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  color: #a7f3d0;
+  background: #164e48;
+  font-weight: 700;
+}
+
 @media (max-width: 960px) {
   .landing-mobile-nav {
     display: block;
@@ -99,12 +178,21 @@
     padding: 8px;
   }
   .sidebar-close {
-    align-self: flex-end;
-    margin-bottom: 8px;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    color: #cbd5e1;
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 10px;
+    cursor: pointer;
   }
   .erp-topbar {
     gap: 10px;
     padding: 12px 16px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
   }
   .erp-topbar > :nth-child(2) {
     flex: 1;
@@ -121,6 +209,12 @@
   }
   .landing-hero-grid {
     gap: 28px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .erp-sidebar {
+    transition: none;
   }
 }
 
