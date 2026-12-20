@@ -2,26 +2,39 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   BarChart3,
   Boxes,
+  ClipboardCheck,
   LayoutDashboard,
+  LineChart,
   LogOut,
   Menu,
+  Moon,
   X,
   RefreshCw,
+  ScanBarcode,
+  Search,
   ShoppingBag,
+  Sun,
   Truck,
+  Undo2,
   Users,
   Warehouse as WarehouseIcon,
 } from 'lucide-react'
 import { apiRequest, getToken, setToken } from './api'
 import { BrandMark } from './components/BrandMark'
+import { CommandPalette } from './components/CommandPalette'
+import { NotificationBell } from './components/NotificationBell'
 import { Badge } from './components/UI'
 import { CompanyPage } from './pages/CompanyPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { FinancePage } from './pages/FinancePage'
+import { InsightsPage } from './pages/InsightsPage'
 import { InventoryPage } from './pages/InventoryPage'
 import { type InitialSetupPayload, LandingPage } from './pages/LandingPage'
+import { PosPage } from './pages/PosPage'
 import { ProcurementPage } from './pages/ProcurementPage'
+import { ReturnsPage } from './pages/ReturnsPage'
 import { SalesPage } from './pages/SalesPage'
+import { StockTakePage } from './pages/StockTakePage'
 import { WarehousesPage } from './pages/WarehousesPage'
 import type {
   AuditLog,
@@ -46,18 +59,49 @@ import type {
 
 type NavTab =
   | 'dashboard'
+  | 'pos'
   | 'inventory'
   | 'warehouses'
+  | 'stocktake'
+  | 'insights'
   | 'procurement'
   | 'sales'
+  | 'returns'
   | 'finance'
   | 'company'
+
+const NAV_TABS: NavTab[] = ['dashboard', 'pos', 'inventory', 'warehouses', 'stocktake', 'insights', 'procurement', 'sales', 'returns', 'finance', 'company']
+const THEME_KEY = 'murumba_erp_theme'
 
 export function App() {
   const [user, setUser] = useState<User | null>(null)
   const [authChecked, setAuthChecked] = useState(() => !getToken())
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard')
   const [menuOpen, setMenuOpen] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [dataVersion, setDataVersion] = useState(0)
+  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
+    localStorage.getItem(THEME_KEY) === 'dark' ||
+    (!localStorage.getItem(THEME_KEY) && window.matchMedia?.('(prefers-color-scheme: dark)').matches)
+      ? 'dark'
+      : 'light',
+  )
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    localStorage.setItem(THEME_KEY, theme)
+  }, [theme])
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setPaletteOpen((o) => !o)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -164,6 +208,7 @@ export function App() {
       setGlobalError(err instanceof Error ? err.message : 'Failed to load company data')
     } finally {
       setLoadingData(false)
+      setDataVersion((v) => v + 1)
     }
   }, [])
 
@@ -177,7 +222,9 @@ export function App() {
   }, [])
 
   useEffect(() => {
-    void fetchSetupStatus()
+    apiRequest<SetupStatus>('/api/auth/setup-status')
+      .then(setSetupStatus)
+      .catch(() => undefined)
     const token = getToken()
     if (!token) {
       return
@@ -192,7 +239,7 @@ export function App() {
         setUser(null)
       })
       .finally(() => setAuthChecked(true))
-  }, [fetchSetupStatus, loadAll])
+  }, [loadAll])
 
   const performLogin = async (uName: string, pwd: string) => {
     setLoggingIn(true)
@@ -307,10 +354,14 @@ export function App() {
 
   const navItems: Array<{ id: NavTab; label: string; icon: typeof LayoutDashboard; section: string; hidden?: boolean }> = [
     { id: 'dashboard', label: 'Executive Dashboard', icon: LayoutDashboard, section: 'Operations' },
+    { id: 'pos', label: 'Point of Sale', icon: ScanBarcode, section: 'Operations' },
     { id: 'inventory', label: 'Stock & Products', icon: Boxes, section: 'Operations' },
     { id: 'warehouses', label: 'Warehouses & Transfers', icon: WarehouseIcon, section: 'Operations' },
+    { id: 'stocktake', label: 'Stock Takes', icon: ClipboardCheck, section: 'Operations' },
+    { id: 'insights', label: 'Reorder & Analytics', icon: LineChart, section: 'Operations', hidden: !canSeeFinance },
     { id: 'procurement', label: 'Suppliers & POs', icon: Truck, section: 'Supply & Sales' },
     { id: 'sales', label: 'Customers & Sales', icon: ShoppingBag, section: 'Supply & Sales' },
+    { id: 'returns', label: 'Returns & Credit Notes', icon: Undo2, section: 'Supply & Sales' },
     { id: 'finance', label: 'Expenses & P&L', icon: BarChart3, section: 'Company & Finance', hidden: !canSeeFinance },
     { id: 'company', label: user.role === 'admin' ? 'Team, Audit & Settings' : 'Team & Departments', icon: Users, section: 'Company & Finance' },
   ]
@@ -318,6 +369,13 @@ export function App() {
   const visibleNav = navItems.filter((n) => !n.hidden)
   const sections = ['Operations', 'Supply & Sales', 'Company & Finance']
   const pageTitle = visibleNav.find((n) => n.id === activeTab)?.label || 'Dashboard'
+  const navigateTo = (target: string) => {
+    const tab = (target === 'reorder' ? 'insights' : target) as NavTab
+    if (NAV_TABS.includes(tab) && visibleNav.some((n) => n.id === tab)) {
+      setActiveTab(tab)
+      setMenuOpen(false)
+    }
+  }
 
   return (
     <div className="erp-shell">
@@ -380,7 +438,20 @@ export function App() {
               {company?.name || 'Murumba Company Ltd'}
             </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div className="topbar-actions">
+            <button type="button" className="btn btn-secondary btn-sm search-trigger" onClick={() => setPaletteOpen(true)} aria-label="Search (Ctrl+K)">
+              <Search size={14} /> <span>Search...</span> <kbd>Ctrl K</kbd>
+            </button>
+            <NotificationBell refreshKey={dataVersion} onNavigate={navigateTo} />
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm icon-btn"
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            >
+              {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -406,7 +477,47 @@ export function App() {
               data={dashboard}
               currency={currency}
               role={user.role}
-              onNavigate={(tab) => setActiveTab(tab as NavTab)}
+              onNavigate={navigateTo}
+            />
+          )}
+
+          {activeTab === 'pos' && (
+            <PosPage
+              products={products}
+              warehouses={warehouses}
+              customers={customers}
+              company={company}
+              currency={currency}
+              onReload={() => loadAll(user)}
+            />
+          )}
+
+          {activeTab === 'stocktake' && (
+            <StockTakePage
+              warehouses={warehouses}
+              categories={categories}
+              currency={currency}
+              role={user.role}
+              onReload={() => loadAll(user)}
+            />
+          )}
+
+          {activeTab === 'insights' && canSeeFinance && (
+            <InsightsPage
+              warehouses={warehouses}
+              currency={currency}
+              onReload={() => loadAll(user)}
+              onNavigate={navigateTo}
+            />
+          )}
+
+          {activeTab === 'returns' && (
+            <ReturnsPage
+              salesOrders={salesOrders}
+              company={company}
+              currency={currency}
+              role={user.role}
+              onReload={() => loadAll(user)}
             />
           )}
 
@@ -483,6 +594,13 @@ export function App() {
           )}
         </main>
       </div>
+      {paletteOpen && (
+        <CommandPalette
+          navItems={visibleNav.map((n) => ({ id: n.id, label: n.label }))}
+          onNavigate={navigateTo}
+          onClose={() => setPaletteOpen(false)}
+        />
+      )}
     </div>
   )
 }

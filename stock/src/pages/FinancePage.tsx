@@ -121,9 +121,9 @@ export function FinancePage({
         <>
           <div className="grid-kpis">
             <StatCard
-              label="Gross Sales Revenue"
+              label="Net Sales Revenue"
               value={formatMoney(report.summary.gross_revenue, currency)}
-              sub={`COGS: ${formatMoney(report.summary.cogs, currency)}`}
+              sub={`COGS: ${formatMoney(report.summary.cogs, currency)}${report.summary.returns_total ? ` · Returns: ${formatMoney(report.summary.returns_total, currency)}` : ''}`}
             />
             <StatCard
               label="Gross Profit"

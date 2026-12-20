@@ -394,7 +394,204 @@ export interface FinancialReport {
     inventory_cost_value: number
     inventory_wholesale_value: number
     potential_gross_upside: number
+    returns_total?: number
+    credit_notes_issued?: number
   }
   expenses_by_category: Array<{ category: string; amount: number }>
   monthly_cashflow: Array<{ month: string; revenue: number; expenses: number; cogs: number }>
+}
+
+export type PaymentMethod = 'cash' | 'mobile_money' | 'card' | 'bank_transfer'
+
+export interface PosReceipt {
+  id: number
+  receipt_number: string
+  sales_order_id: number
+  order_number: string
+  invoice_number: string
+  customer_name: string
+  warehouse_id: number
+  warehouse_name: string
+  payment_method: PaymentMethod
+  payment_reference: string
+  subtotal: string | number
+  discount_amount: string | number
+  tax_amount: string | number
+  total_amount: string | number
+  amount_tendered: string | number
+  change_due: string | number
+  cashier: string
+  created_at: string
+  items: SalesOrderItem[]
+}
+
+export interface SalesReturnItem {
+  id: number
+  sales_order_item_id: number
+  product_id: number
+  product_sku: string
+  product_name: string
+  quantity: number
+  condition: 'resellable' | 'damaged'
+  unit_price: string | number
+  line_total: string | number
+}
+
+export interface SalesReturn {
+  id: number
+  return_number: string
+  credit_note_number: string
+  sales_order_id: number
+  order_number: string
+  invoice_number: string
+  customer_id: number
+  customer_name: string
+  warehouse_id: number
+  warehouse_name: string
+  reason: string
+  refund_method: string
+  subtotal: string | number
+  tax_amount: string | number
+  total_amount: string | number
+  notes: string
+  created_at: string
+  items: SalesReturnItem[]
+}
+
+export interface ReturnableLine {
+  sales_order_item_id: number
+  product_id: number
+  product_sku: string
+  product_name: string
+  quantity_sold: number
+  quantity_returned: number
+  quantity_returnable: number
+  unit_price: number
+}
+
+export interface StockTakeLine {
+  id: number
+  product_id: number
+  product_sku: string
+  product_barcode: string
+  product_name: string
+  expected_quantity: number
+  counted_quantity: number | null
+  variance: number | null
+  variance_value: string | number | null
+  unit_cost: string | number
+}
+
+export interface StockTake {
+  id: number
+  take_number: string
+  warehouse_id: number
+  warehouse_name: string
+  status: 'in_progress' | 'completed' | 'cancelled'
+  notes: string
+  created_at: string
+  completed_at: string | null
+  total_lines: number
+  counted_lines: number
+  variance_units: number
+  variance_value: string | number
+  lines: StockTakeLine[]
+}
+
+export interface ReorderItem {
+  product_id: number
+  sku: string
+  name: string
+  category_name: string | null
+  unit_of_measure: string
+  on_hand: number
+  available: number
+  on_order: number
+  units_sold: number
+  daily_velocity: number
+  days_of_cover: number | null
+  projected_stockout_date: string | null
+  reorder_level: number
+  reorder_point: number
+  suggested_quantity: number
+  unit_cost: number
+  estimated_cost: number
+  supplier_id: number | null
+  supplier_name: string | null
+  lead_time_days: number
+  urgency: 'critical' | 'high' | 'watch' | 'ok'
+}
+
+export interface ReorderPlan {
+  window_days: number
+  cover_days: number
+  warehouse_id: number | null
+  items: ReorderItem[]
+  total_estimated_cost: number
+}
+
+export interface ProductAnalyticsRow {
+  product_id: number
+  sku: string
+  name: string
+  category_name: string
+  units_sold: number
+  units_returned: number
+  orders: number
+  revenue: number
+  cogs: number
+  gross_profit: number
+  margin_pct: number
+  on_hand: number
+  stock_value: number
+  last_sold_at: string | null
+  days_since_last_sale: number | null
+  abc_class: 'A' | 'B' | 'C'
+}
+
+export interface InventoryAnalytics {
+  period_days: number
+  summary: {
+    revenue: number
+    cogs: number
+    gross_profit: number
+    gross_margin_pct: number
+    stock_value: number
+    inventory_turnover: number
+    days_inventory_outstanding: number | null
+    returns_value: number
+    return_rate_pct: number
+    dead_stock_value: number
+    dead_stock_products: number
+  }
+  abc_summary: Array<{ class: 'A' | 'B' | 'C'; products: number; revenue: number; stock_value: number }>
+  top_sellers: ProductAnalyticsRow[]
+  most_profitable: ProductAnalyticsRow[]
+  dead_stock: ProductAnalyticsRow[]
+  slow_movers: ProductAnalyticsRow[]
+  categories: Array<{ category: string; revenue: number; gross_profit: number; stock_value: number; units_sold: number }>
+  products: ProductAnalyticsRow[]
+}
+
+export interface AppNotification {
+  id: string
+  severity: 'critical' | 'warning' | 'info'
+  category: string
+  title: string
+  message: string
+  target: string
+}
+
+export interface NotificationFeed {
+  total: number
+  counts: Partial<Record<'critical' | 'warning' | 'info', number>>
+  items: AppNotification[]
+}
+
+export interface SearchResult {
+  type: string
+  id: number
+  title: string
+  subtitle: string
+  target: string
 }
