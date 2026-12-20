@@ -1,0 +1,16 @@
+{
+  "framework": null,
+  "installCommand": "cd stock && npm ci",
+  "buildCommand": "cd stock && npm run build",
+  "outputDirectory": "stock/dist",
+  "functions": {
+    "api/index.py": {
+      "includeFiles": "backend/app/**",
+      "maxDuration": 30
+    }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index" },
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
+  ]
+}

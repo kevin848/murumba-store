@@ -1,0 +1,9 @@
+bcrypt==5.1.0
+fastapi==0.168.3
+psycopg==3.3.10
+psycopg-binary==3.3.10
+pydantic==2.14.4
+pydantic-settings==2.16.4
+PyJWT==2.15.1
+python-multipart==0.0.36
+SQLAlchemy==2.1.10
