@@ -373,7 +373,6 @@ export function App() {
 
       <div className="erp-main">
         <header className="erp-topbar">
-          <button type="button" className="menu-toggle btn btn-secondary" aria-label="Open navigation" aria-expanded={menuOpen} aria-controls="erp-navigation" onClick={() => setMenuOpen(true)}><Menu size={20} /></button>
           <div>
             <h2 style={{ fontSize: 17 }}>{pageTitle}</h2>
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
@@ -483,6 +482,22 @@ export function App() {
           )}
         </main>
       </div>
+      <nav className="mobile-menu-bar" aria-label="Mobile navigation">
+        {([
+          { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+          { id: 'inventory', label: 'Stock', icon: Boxes },
+          { id: 'sales', label: 'Sales', icon: ShoppingBag },
+        ] as const).map(({ id, label, icon: Icon }) => (
+          <button key={id} type="button" className={activeTab === id ? 'is-active' : ''} aria-current={activeTab === id ? 'page' : undefined}
+            onClick={() => { setActiveTab(id); setMenuOpen(false); window.scrollTo({ top: 0 }) }}>
+            <Icon size={21} /><span>{label}</span>
+          </button>
+        ))}
+        <button type="button" className={menuOpen || !['dashboard', 'inventory', 'sales'].includes(activeTab) ? 'is-active' : ''}
+          aria-label="More navigation options" aria-expanded={menuOpen} aria-controls="erp-navigation" onClick={() => setMenuOpen(!menuOpen)}>
+          <Menu size={21} /><span>More</span>
+        </button>
+      </nav>
     </div>
   )
 }
