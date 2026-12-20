@@ -288,9 +288,77 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS pos_transactions (
+    id SERIAL PRIMARY KEY,
+    receipt_number VARCHAR(40) NOT NULL UNIQUE,
+    sales_order_id INTEGER NOT NULL REFERENCES sales_orders(id) ON DELETE CASCADE,
+    warehouse_id INTEGER NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,
+    payment_method VARCHAR(30) NOT NULL DEFAULT 'cash' CHECK (payment_method IN ('cash', 'mobile_money', 'card', 'bank_transfer')),
+    payment_reference VARCHAR(80) NOT NULL DEFAULT '',
+    total_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    amount_tendered NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    change_due NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    cashier_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS sales_returns (
+    id SERIAL PRIMARY KEY,
+    return_number VARCHAR(40) NOT NULL UNIQUE,
+    credit_note_number VARCHAR(40) NOT NULL DEFAULT '',
+    sales_order_id INTEGER NOT NULL REFERENCES sales_orders(id) ON DELETE RESTRICT,
+    customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
+    warehouse_id INTEGER NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,
+    reason VARCHAR(40) NOT NULL DEFAULT 'other',
+    refund_method VARCHAR(30) NOT NULL DEFAULT 'credit_note' CHECK (refund_method IN ('credit_note', 'cash', 'mobile_money', 'bank_transfer')),
+    subtotal NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    tax_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    total_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    restocked_cost NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT '',
+    created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS sales_return_items (
+    id SERIAL PRIMARY KEY,
+    sales_return_id INTEGER NOT NULL REFERENCES sales_returns(id) ON DELETE CASCADE,
+    sales_order_item_id INTEGER NOT NULL REFERENCES sales_order_items(id) ON DELETE RESTRICT,
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    condition VARCHAR(20) NOT NULL DEFAULT 'resellable' CHECK (condition IN ('resellable', 'damaged')),
+    unit_price NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    unit_cost_snapshot NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    line_total NUMERIC(14, 2) NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS stock_takes (
+    id SERIAL PRIMARY KEY,
+    take_number VARCHAR(40) NOT NULL UNIQUE,
+    warehouse_id INTEGER NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,
+    status VARCHAR(20) NOT NULL DEFAULT 'in_progress' CHECK (status IN ('in_progress', 'completed', 'cancelled')),
+    notes TEXT NOT NULL DEFAULT '',
+    created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    completed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    completed_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS stock_take_lines (
+    id SERIAL PRIMARY KEY,
+    stock_take_id INTEGER NOT NULL REFERENCES stock_takes(id) ON DELETE CASCADE,
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    expected_quantity INTEGER NOT NULL DEFAULT 0,
+    counted_quantity INTEGER,
+    unit_cost NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    CONSTRAINT uq_stock_take_product UNIQUE (stock_take_id, product_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_warehouse_stock_wh_prod ON warehouse_stock(warehouse_id, product_id);
 CREATE INDEX IF NOT EXISTS idx_stock_movements_prod ON stock_movements(product_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_purchase_orders_supplier ON purchase_orders(supplier_id, status);
 CREATE INDEX IF NOT EXISTS idx_sales_orders_customer ON sales_orders(customer_id, status);
 CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(expense_date DESC, category);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sales_returns_order ON sales_returns(sales_order_id);
+CREATE INDEX IF NOT EXISTS idx_pos_transactions_created ON pos_transactions(created_at DESC);

@@ -193,7 +193,8 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
             detail="Account is disabled. Contact an administrator.",
         )
 
-    if not email_delivery_configured():
+    test_mode = get_settings().otp_test_mode
+    if not email_delivery_configured() and not test_mode:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Sign-in email is not configured. Contact your system administrator.",
@@ -217,20 +218,25 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
         )
     )
     db.flush()
-    try:
-        send_login_otp_email(user.email, code)
-    except Exception as exc:
-        db.rollback()
-        logger.exception("Unable to send sign-in verification email")
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Unable to send sign-in code. Please try again later.",
-        ) from exc
+    delivered = False
+    if email_delivery_configured():
+        try:
+            send_login_otp_email(user.email, code)
+            delivered = True
+        except Exception as exc:
+            logger.exception("Unable to send sign-in verification email")
+            if not test_mode:
+                db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Unable to send sign-in code. Please try again later.",
+                ) from exc
 
     db.commit()
     return LoginChallengeResponse(
         challenge_token=challenge_token,
         destination=_mask_email(user.email),
+        test_code=None if delivered else code,
     )
 
 

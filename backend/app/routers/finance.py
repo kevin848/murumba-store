@@ -17,6 +17,7 @@ from app.models import (
     PurchaseOrder,
     SalesOrder,
     SalesOrderItem,
+    SalesReturn,
     StockMovement,
     Supplier,
     User,
@@ -383,12 +384,20 @@ def get_financial_report(
     shipping_billed = sum((so.shipping_fee for so in sales_orders), Decimal("0.00"))
     invoiced_total = sum((so.total_amount for so in sales_orders), Decimal("0.00"))
     cash_collected = sum((so.amount_paid for so in sales_orders), Decimal("0.00"))
-    accounts_receivable = max(Decimal("0.00"), invoiced_total - cash_collected)
+    sales_returns = list(db.scalars(select(SalesReturn)))
+    returns_total = sum((r.subtotal for r in sales_returns), Decimal("0.00"))
+    returns_restocked_cost = sum((r.restocked_cost for r in sales_returns), Decimal("0.00"))
+    credit_notes = sum((r.total_amount for r in sales_returns if r.refund_method == "credit_note"), Decimal("0.00"))
+    refunds_paid = sum((r.total_amount for r in sales_returns if r.refund_method != "credit_note"), Decimal("0.00"))
+    gross_revenue -= returns_total
+    cash_collected -= refunds_paid
+    accounts_receivable = max(Decimal("0.00"), invoiced_total - credit_notes - refunds_paid - cash_collected)
 
     cogs = Decimal("0.00")
     for so in sales_orders:
         for item in so.items:
             cogs += Decimal(item.quantity) * item.unit_cost_snapshot
+    cogs -= returns_restocked_cost
 
     gross_profit = gross_revenue - cogs
     gross_margin_pct = float((gross_profit / gross_revenue) * 100) if gross_revenue > 0 else 0.0
@@ -419,6 +428,11 @@ def get_financial_report(
         monthly[key]["revenue"] = round(monthly[key]["revenue"] + float(so.subtotal), 2)
         so_cogs = sum(float(Decimal(it.quantity) * it.unit_cost_snapshot) for it in so.items)
         monthly[key]["cogs"] = round(monthly[key]["cogs"] + so_cogs, 2)
+    for ret in sales_returns:
+        key = ret.created_at.strftime("%Y-%m")
+        monthly[key]["month"] = key
+        monthly[key]["revenue"] = round(monthly[key]["revenue"] - float(ret.subtotal), 2)
+        monthly[key]["cogs"] = round(monthly[key]["cogs"] - float(ret.restocked_cost), 2)
     for exp in expenses:
         key = exp.expense_date.strftime("%Y-%m")
         monthly[key]["month"] = key
@@ -440,6 +454,8 @@ def get_financial_report(
             "shipping_billed": float(shipping_billed.quantize(Decimal("0.01"))),
             "cash_collected": float(cash_collected.quantize(Decimal("0.01"))),
             "accounts_receivable": float(accounts_receivable.quantize(Decimal("0.01"))),
+            "returns_total": float(returns_total.quantize(Decimal("0.01"))),
+            "credit_notes_issued": float(credit_notes.quantize(Decimal("0.01"))),
             "procurement_total": float(procurement_total.quantize(Decimal("0.01"))),
             "inventory_cost_value": float(inventory_cost_val.quantize(Decimal("0.01"))),
             "inventory_wholesale_value": float(inventory_wholesale_val.quantize(Decimal("0.01"))),

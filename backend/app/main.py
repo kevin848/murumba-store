@@ -6,7 +6,19 @@ from sqlalchemy import text
 
 from app.config import get_settings
 from app.database import Base, engine
-from app.routers import auth, company, finance, inventory, procurement, sales
+from app.routers import (
+    auth,
+    catalog_import,
+    company,
+    finance,
+    insights,
+    inventory,
+    pos,
+    procurement,
+    returns,
+    sales,
+    stock_takes,
+)
 
 
 @asynccontextmanager
@@ -37,10 +49,15 @@ app.add_middleware(
 
 app.include_router(auth.router)
 app.include_router(company.router)
+app.include_router(catalog_import.router)
+app.include_router(pos.router)
 app.include_router(inventory.router)
 app.include_router(procurement.router)
 app.include_router(sales.router)
 app.include_router(finance.router)
+app.include_router(returns.router)
+app.include_router(stock_takes.router)
+app.include_router(insights.router)
 
 
 @app.get("/api/health")

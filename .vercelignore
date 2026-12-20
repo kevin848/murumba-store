@@ -1,0 +1,7 @@
+**/.env
+**/.env.*
+backend/.venv
+backend/.pytest_cache
+backend/tests
+stock/node_modules
+stock/dist

@@ -55,7 +55,7 @@ export function LandingPage({
   setupStatus: SetupStatus | null
   username: string
   password: string
-  otpChallenge: { challenge_token: string; destination: string } | null
+  otpChallenge: { challenge_token: string; destination: string; test_code?: string | null } | null
   otpCode: string
   loginError: string
   loggingIn: boolean
@@ -560,7 +560,13 @@ export function LandingPage({
             }}
             style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
           >
-            <div className="alert-info" role="status">A sign-in code was sent to {otpChallenge.destination}.</div>
+            {otpChallenge.test_code ? (
+              <div className="alert-info" role="status">
+                Test mode: email could not be delivered. Your sign-in code is <strong className="mono">{otpChallenge.test_code}</strong>
+              </div>
+            ) : (
+              <div className="alert-info" role="status">A sign-in code was sent to {otpChallenge.destination}.</div>
+            )}
             <div className="form-group">
               <label className="form-label" htmlFor="login-otp">Six-digit code</label>
               <input

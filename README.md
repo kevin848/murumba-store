@@ -10,6 +10,13 @@ Full-stack **Wholesale & Distribution ERP** built with **React + TypeScript + Vi
 - **Suppliers & Purchase Orders**: Vendor directory, multi-line PO creation, atomic stock receiving with optional procurement expense logging
 - **Customers, Sales Orders & Invoicing**: Wholesale/distributor accounts, stock reservation on confirmation, automatic COGS capture and deduction on shipment, payment tracking, and printable invoices
 - **Expenses & Financial P&L Reports**: Operating expenses ledger, Gross Revenue, COGS, Gross/Net Profit & Margin %, Accounts Receivable, Inventory Valuation, and monthly cash flow
+- **Point of Sale**: Barcode-scanner checkout, line discounts, cash (with change), mobile money, card and bank-transfer payments, printable receipts, and daily takings by method/cashier
+- **Barcodes & Bulk Import**: SKU/barcode lookup, printable Code 128 barcode labels, and CSV product import with preview, auto-created categories and opening stock
+- **Smart Reorder**: Sales velocity, days of stock cover, projected stock-out dates and suggested order quantities, with one-click draft POs grouped by supplier
+- **Returns & Credit Notes**: Returns against shipped/delivered orders, resellable stock restored to the shelf, damaged items written off, credit notes or refunds reflected in P&L
+- **Stock Takes**: Full or per-category counting sessions with barcode-assisted counting, variance review and one-click posting of adjustments
+- **Inventory Analytics**: ABC classification, top sellers, most profitable SKUs, dead and slow-moving stock, inventory turnover and category performance
+- **Alerts, Global Search & Dark Mode**: Notification bell (low/out-of-stock, overdue invoices, late POs, stale transfers), `Ctrl+K` search across the whole system, and a light/dark theme
 - **Company, Employees, Departments & Audit Logs**: Org structure, payroll/staff directory (salary-masked for `staff` role), immutable audit trail, user management, and company profile settings
 
 ---

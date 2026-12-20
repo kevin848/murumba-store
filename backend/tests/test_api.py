@@ -365,3 +365,29 @@ def test_clean_initial_company_setup():
         assert status_after["counts"]["skus"] == 1
         assert status_after["counts"]["warehouses"] == 1
     app.dependency_overrides.clear()
+
+
+def test_login_otp_test_mode_returns_code_only_when_email_fails(client: TestClient, monkeypatch):
+    from app.config import get_settings
+
+    resp = client.post("/api/auth/login", json={"username": "admin", "password": "admin123"})
+    assert resp.status_code == 202
+    assert resp.json()["test_code"] is None
+
+    def failing_send(email, code):
+        raise OSError("smtp down")
+
+    monkeypatch.setattr(auth_router, "send_login_otp_email", failing_send)
+    resp = client.post("/api/auth/login", json={"username": "admin", "password": "admin123"})
+    assert resp.status_code == 503
+
+    monkeypatch.setattr(get_settings(), "otp_test_mode", True)
+    resp = client.post("/api/auth/login", json={"username": "admin", "password": "admin123"})
+    assert resp.status_code == 202
+    code = resp.json()["test_code"]
+    assert code and len(code) == 6
+    verified = client.post(
+        "/api/auth/login/verify-otp",
+        json={"challenge_token": resp.json()["challenge_token"], "code": code},
+    )
+    assert verified.status_code == 200

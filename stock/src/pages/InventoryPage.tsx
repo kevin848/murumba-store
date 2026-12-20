@@ -1,6 +1,8 @@
 import { useState } from 'react'
-import { Download, Edit3, Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { Barcode as BarcodeIcon, Download, Edit3, Plus, SlidersHorizontal, Trash2, Upload } from 'lucide-react'
 import { apiRequest, downloadCsv, formatMoney } from '../api'
+import { ImportProductsModal } from '../components/ImportProductsModal'
+import { LabelPrintModal } from '../components/LabelPrintModal'
 import { Badge, Modal } from '../components/UI'
 import type { Category, Product, UserRole, Warehouse } from '../types'
 
@@ -58,6 +60,8 @@ export function InventoryPage({
   const [adjDelta, setAdjDelta] = useState('0')
   const [adjNotes, setAdjNotes] = useState('')
   const [saving, setSaving] = useState(false)
+  const [labelProducts, setLabelProducts] = useState<Product[] | null>(null)
+  const [importOpen, setImportOpen] = useState(false)
 
   const filtered = products.filter((p) => {
     const q = search.trim().toLowerCase()
@@ -273,6 +277,14 @@ export function InventoryPage({
           <button type="button" className="btn btn-secondary" onClick={exportCsv}>
             <Download size={15} /> Export CSV
           </button>
+          <button type="button" className="btn btn-secondary" disabled={filtered.length === 0} onClick={() => setLabelProducts(filtered.slice(0, 60))}>
+            <BarcodeIcon size={15} /> Print labels
+          </button>
+          {canEditCatalog && (
+            <button type="button" className="btn btn-secondary" onClick={() => setImportOpen(true)}>
+              <Upload size={15} /> Import CSV
+            </button>
+          )}
           {canEditCatalog && (
             <>
               <button type="button" className="btn btn-secondary" onClick={() => setCatModalOpen(true)}>
@@ -348,6 +360,9 @@ export function InventoryPage({
                         title={warehouses.length === 0 ? 'Add a warehouse first' : 'Adjust Stock'}
                       >
                         <SlidersHorizontal size={13} /> Adjust
+                      </button>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setLabelProducts([p])} title="Print barcode label" aria-label={`Print barcode label for ${p.sku}`}>
+                        <BarcodeIcon size={14} />
                       </button>
                       {canEditCatalog && (
                         <button type="button" className="btn btn-secondary btn-sm" onClick={() => openEditProduct(p)} title="Edit SKU">
@@ -532,6 +547,8 @@ export function InventoryPage({
           </div>
         </div>
       </Modal>
+      {labelProducts && <LabelPrintModal products={labelProducts} currency={currency} onClose={() => setLabelProducts(null)} />}
+      {importOpen && <ImportProductsModal onClose={() => setImportOpen(false)} onImported={onReload} />}
     </div>
   )
 }

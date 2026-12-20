@@ -22,6 +22,7 @@ class LoginChallengeResponse(BaseModel):
     otp_required: Literal[True] = True
     challenge_token: str
     destination: str
+    test_code: str | None = None
 
 
 class LoginOTPVerify(BaseModel):
@@ -668,3 +669,191 @@ class AuditLogOut(ORMModel):
     summary: str
     details_json: str
     created_at: datetime
+
+
+# --- Point of Sale ---
+PaymentMethod = Literal["cash", "mobile_money", "card", "bank_transfer"]
+
+
+class PosLineCreate(BaseModel):
+    product_id: int
+    quantity: int = Field(gt=0)
+    unit_price: Decimal | None = Field(default=None, ge=0)
+    discount_pct: Decimal = Field(default=Decimal("0.00"), ge=0, le=100)
+
+
+class PosCheckoutRequest(BaseModel):
+    warehouse_id: int
+    customer_id: int | None = None
+    payment_method: PaymentMethod = "cash"
+    payment_reference: str = ""
+    amount_tendered: Decimal | None = Field(default=None, ge=0)
+    notes: str = ""
+    items: list[PosLineCreate] = Field(min_length=1)
+
+
+class PosReceiptOut(BaseModel):
+    id: int
+    receipt_number: str
+    sales_order_id: int
+    order_number: str
+    invoice_number: str
+    customer_name: str
+    warehouse_id: int
+    warehouse_name: str
+    payment_method: str
+    payment_reference: str
+    subtotal: Decimal
+    discount_amount: Decimal
+    tax_amount: Decimal
+    total_amount: Decimal
+    amount_tendered: Decimal
+    change_due: Decimal
+    cashier: str
+    created_at: datetime
+    items: list[SalesOrderItemOut] = []
+
+
+class PosSummaryOut(BaseModel):
+    date: date
+    transactions: int
+    total_sales: Decimal
+    by_method: list[dict]
+    by_cashier: list[dict]
+
+
+# --- Sales Returns ---
+class SalesReturnItemCreate(BaseModel):
+    sales_order_item_id: int
+    quantity: int = Field(gt=0)
+    condition: Literal["resellable", "damaged"] = "resellable"
+
+
+class SalesReturnCreate(BaseModel):
+    sales_order_id: int
+    reason: Literal["damaged", "wrong_item", "expired", "customer_changed_mind", "quality_issue", "other"] = "other"
+    refund_method: Literal["credit_note", "cash", "mobile_money", "bank_transfer"] = "credit_note"
+    notes: str = ""
+    items: list[SalesReturnItemCreate] = Field(min_length=1)
+
+
+class SalesReturnItemOut(BaseModel):
+    id: int
+    sales_order_item_id: int
+    product_id: int
+    product_sku: str
+    product_name: str
+    quantity: int
+    condition: str
+    unit_price: Decimal
+    line_total: Decimal
+
+
+class SalesReturnOut(BaseModel):
+    id: int
+    return_number: str
+    credit_note_number: str
+    sales_order_id: int
+    order_number: str
+    invoice_number: str
+    customer_id: int
+    customer_name: str
+    warehouse_id: int
+    warehouse_name: str
+    reason: str
+    refund_method: str
+    subtotal: Decimal
+    tax_amount: Decimal
+    total_amount: Decimal
+    notes: str
+    created_at: datetime
+    items: list[SalesReturnItemOut] = []
+
+
+# --- Stock Takes ---
+class StockTakeCreate(BaseModel):
+    warehouse_id: int
+    category_id: int | None = None
+    include_zero_stock: bool = False
+    notes: str = ""
+
+
+class StockTakeCountLine(BaseModel):
+    line_id: int
+    counted_quantity: int | None = Field(default=None, ge=0)
+
+
+class StockTakeCountUpdate(BaseModel):
+    lines: list[StockTakeCountLine] = Field(min_length=1)
+
+
+class StockTakeLineOut(BaseModel):
+    id: int
+    product_id: int
+    product_sku: str
+    product_barcode: str
+    product_name: str
+    expected_quantity: int
+    counted_quantity: int | None = None
+    variance: int | None = None
+    variance_value: Decimal | None = None
+    unit_cost: Decimal
+
+
+class StockTakeOut(BaseModel):
+    id: int
+    take_number: str
+    warehouse_id: int
+    warehouse_name: str
+    status: str
+    notes: str
+    created_at: datetime
+    completed_at: datetime | None = None
+    total_lines: int
+    counted_lines: int
+    variance_units: int
+    variance_value: Decimal
+    lines: list[StockTakeLineOut] = []
+
+
+# --- Product Import ---
+class ProductImportRow(BaseModel):
+    sku: str = ""
+    name: str = ""
+    barcode: str = ""
+    category: str = ""
+    unit_of_measure: str = ""
+    units_per_case: int | None = Field(default=None, ge=1)
+    cost_price: Decimal | None = Field(default=None, ge=0)
+    wholesale_price: Decimal | None = Field(default=None, ge=0)
+    retail_price: Decimal | None = Field(default=None, ge=0)
+    tax_rate: Decimal | None = Field(default=None, ge=0, le=100)
+    reorder_level: int | None = Field(default=None, ge=0)
+    reorder_quantity: int | None = Field(default=None, ge=0)
+    warehouse_code: str = ""
+    opening_quantity: int | None = Field(default=None, ge=0)
+
+
+class ProductImportRequest(BaseModel):
+    rows: list[ProductImportRow] = Field(min_length=1, max_length=5000)
+    update_existing: bool = True
+
+
+class ProductImportResult(BaseModel):
+    created: int
+    updated: int
+    skipped: int
+    errors: list[dict]
+
+
+# --- Reorder Planning ---
+class ReorderLine(BaseModel):
+    product_id: int
+    supplier_id: int
+    quantity: int = Field(gt=0)
+    unit_cost: Decimal | None = Field(default=None, ge=0)
+
+
+class ReorderCreatePOs(BaseModel):
+    warehouse_id: int
+    items: list[ReorderLine] = Field(min_length=1)
