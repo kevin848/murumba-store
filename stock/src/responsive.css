@@ -2,6 +2,95 @@
   display: none;
 }
 
+.signin-screen {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 16px;
+  background:
+    radial-gradient(ellipse at 12% 12%, rgba(16, 185, 129, 0.17), transparent 38%),
+    radial-gradient(ellipse at 90% 85%, rgba(15, 118, 110, 0.2), transparent 42%),
+    #0f172a;
+}
+.signin-panel, .modal-page {
+  width: min(100%, 440px);
+}
+.signin-panel {
+  padding: 28px 28px 10px;
+  background: var(--surface);
+  border-radius: 16px 16px 0 0;
+}
+.signin-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--border);
+}
+.signin-brand strong, .signin-brand span {
+  display: block;
+}
+.signin-brand strong {
+  font-size: 16px;
+  color: var(--text);
+}
+.signin-brand span, .signin-intro > p:last-child {
+  color: var(--text-muted);
+}
+.signin-brand span {
+  font-size: 12px;
+  margin-top: 3px;
+}
+.signin-intro {
+  padding-top: 24px;
+}
+.signin-kicker {
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  margin-bottom: 8px;
+}
+.signin-intro h1 {
+  font-size: clamp(26px, 5vw, 32px);
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+  margin-bottom: 6px;
+}
+.signin-intro > p:last-child {
+  line-height: 1.5;
+}
+.modal-page .modal-card {
+  border: 0;
+  border-radius: 0 0 16px 16px;
+  box-shadow: none;
+  max-width: none;
+  max-height: none;
+}
+.modal-page .modal-header {
+  display: none;
+}
+.modal-page .modal-body {
+  padding: 14px 28px 28px;
+}
+.modal-page .input {
+  min-height: 46px;
+  font-size: 16px;
+}
+.modal-page .btn, .signin-action {
+  min-height: 44px;
+}
+.signin-action {
+  margin-top: 16px;
+  width: 100%;
+}
+.signin-screen:not(:has(.modal-page)) .signin-panel {
+  border-radius: 16px;
+  padding-bottom: 28px;
+}
+
 .erp-content, .card, .grid-2 > *, .grid-3 > *, .form-group {
   min-width: 0;
 }
