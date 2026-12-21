@@ -41,7 +41,6 @@ export function Modal({
   children,
   footer,
   wide = false,
-  presentation = 'dialog',
 }: {
   open: boolean
   title: string
@@ -49,17 +48,16 @@ export function Modal({
   children: ReactNode
   footer?: ReactNode
   wide?: boolean
-  presentation?: 'dialog' | 'page'
 }) {
   if (!open) return null
   return (
-    <div className={presentation === 'page' ? 'modal-page' : 'modal-backdrop'} onClick={presentation === 'page' ? undefined : onClose}>
+    <div className="modal-backdrop" onClick={onClose}>
       <div className={`modal-card ${wide ? 'wide' : ''}`} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header no-print">
           <h3>{title}</h3>
-          {presentation === 'dialog' && <button type="button" className="btn btn-secondary btn-sm" onClick={onClose} aria-label="Close">
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onClose} aria-label="Close">
             <X size={16} />
-          </button>}
+          </button>
         </div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-footer no-print">{footer}</div>}

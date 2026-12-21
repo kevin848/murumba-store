@@ -2,10 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   BarChart3,
   Boxes,
+  Building2,
   LayoutDashboard,
   LogOut,
   Menu,
-  X,
   RefreshCw,
   ShoppingBag,
   Truck,
@@ -19,7 +19,7 @@ import { CompanyPage } from './pages/CompanyPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { FinancePage } from './pages/FinancePage'
 import { InventoryPage } from './pages/InventoryPage'
-import { type InitialSetupPayload, LandingPage } from './pages/LandingPage'
+import { type InitialSetupPayload, AuthPage } from './pages/AuthPage'
 import { ProcurementPage } from './pages/ProcurementPage'
 import { SalesPage } from './pages/SalesPage'
 import { WarehousesPage } from './pages/WarehousesPage'
@@ -57,18 +57,9 @@ export function App() {
   const [user, setUser] = useState<User | null>(null)
   const [authChecked, setAuthChecked] = useState(() => !getToken())
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard')
-  const [menuOpen, setMenuOpen] = useState(false)
-
-  useEffect(() => {
-    if (!menuOpen) return
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuOpen(false)
-    }
-    window.addEventListener('keydown', closeOnEscape)
-    return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [menuOpen])
   const [loadingData, setLoadingData] = useState(false)
   const [globalError, setGlobalError] = useState('')
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
 
   // Login & Setup state
   const [setupStatus, setSetupStatus] = useState<SetupStatus | null>(null)
@@ -272,33 +263,26 @@ export function App() {
 
   if (!user) {
     return (
-      <>
-        {loginError && (
-          <div style={{ background: '#fee2e2', color: '#991b1b', padding: '10px 24px', textAlign: 'center', fontSize: 13.5 }}>
-            {loginError}
-          </div>
-        )}
-        <LandingPage
-          setupStatus={setupStatus}
-          username={username}
-          password={password}
-          otpChallenge={otpChallenge}
-          otpCode={otpCode}
-          loginError={loginError}
-          loggingIn={loggingIn}
-          onUsernameChange={setUsername}
-          onPasswordChange={setPassword}
-          onOtpCodeChange={setOtpCode}
-          onSubmitLogin={() => performLogin(username, password)}
-          onSubmitOtp={performOtpVerification}
-          onCancelOtp={() => {
-            setOtpChallenge(null)
-            setOtpCode('')
-            setLoginError('')
-          }}
-          onSubmitSetup={performSetup}
-        />
-      </>
+      <AuthPage
+        setupStatus={setupStatus}
+        username={username}
+        password={password}
+        otpChallenge={otpChallenge}
+        otpCode={otpCode}
+        loginError={loginError}
+        loggingIn={loggingIn}
+        onUsernameChange={setUsername}
+        onPasswordChange={setPassword}
+        onOtpCodeChange={setOtpCode}
+        onSubmitLogin={() => performLogin(username, password)}
+        onSubmitOtp={performOtpVerification}
+        onCancelOtp={() => {
+          setOtpChallenge(null)
+          setOtpCode('')
+          setLoginError('')
+        }}
+        onSubmitSetup={performSetup}
+      />
     )
   }
 
@@ -321,9 +305,15 @@ export function App() {
 
   return (
     <div className="erp-shell">
-      {menuOpen && <button type="button" className="sidebar-scrim" aria-label="Close navigation" onClick={() => setMenuOpen(false)} />}
-      <aside id="erp-navigation" className={`erp-sidebar ${menuOpen ? 'is-open' : ''}`}>
-        <div className="sidebar-heading">
+      {mobileNavOpen && (
+        <button
+          type="button"
+          className="erp-nav-backdrop"
+          aria-label="Close navigation"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+      <aside className={`erp-sidebar ${mobileNavOpen ? 'mobile-open' : ''}`}>
         <div className="brand-box">
           <BrandMark className="brand-mark brand-mark-sidebar" />
           <div>
@@ -331,10 +321,7 @@ export function App() {
             <div className="brand-sub">Wholesale &amp; Distribution</div>
           </div>
         </div>
-        <button type="button" className="sidebar-close" aria-label="Close navigation" onClick={() => setMenuOpen(false)}><X size={20} /></button>
-        </div>
 
-        <nav className="sidebar-nav" aria-label="Main navigation">
         {sections.map((section) => (
           <div key={section}>
             <div className="nav-section-label">{section}</div>
@@ -347,8 +334,10 @@ export function App() {
                     key={item.id}
                     type="button"
                     className={`nav-btn ${activeTab === item.id ? 'active' : ''}`}
-                    aria-current={activeTab === item.id ? 'page' : undefined}
-                    onClick={() => { setActiveTab(item.id); setMenuOpen(false) }}
+                    onClick={() => {
+                      setActiveTab(item.id)
+                      setMobileNavOpen(false)
+                    }}
                   >
                     <Icon size={17} />
                     <span>{item.label}</span>
@@ -357,14 +346,20 @@ export function App() {
               })}
           </div>
         ))}
-        </nav>
 
-        <div className="sidebar-account">
-          <div className="sidebar-account-info">
-            <span className="sidebar-avatar" aria-hidden="true">{user.full_name.charAt(0).toUpperCase()}</span>
-            <div><strong>{user.full_name}</strong><span>{user.role}</span></div>
+        <div style={{ marginTop: 'auto', paddingTop: 16, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+          <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 8, paddingInline: 6 }}>
+            <Building2 size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />
+            PostgreSQL + FastAPI
           </div>
-          <button type="button" className="nav-btn" onClick={handleLogout}>
+          <button
+            type="button"
+            className="nav-btn"
+            onClick={() => {
+              setMobileNavOpen(false)
+              handleLogout()
+            }}
+          >
             <LogOut size={16} />
             <span>Sign Out</span>
           </button>
@@ -373,14 +368,22 @@ export function App() {
 
       <div className="erp-main">
         <header className="erp-topbar">
-          <button type="button" className="menu-toggle btn btn-secondary" aria-label="Open navigation" aria-expanded={menuOpen} aria-controls="erp-navigation" onClick={() => setMenuOpen(true)}><Menu size={20} /></button>
-          <div>
+          <button
+            type="button"
+            className="mobile-menu-btn"
+            aria-label="Open navigation"
+            aria-expanded={mobileNavOpen}
+            onClick={() => setMobileNavOpen(true)}
+          >
+            <Menu size={20} />
+          </button>
+          <div className="topbar-title">
             <h2 style={{ fontSize: 17 }}>{pageTitle}</h2>
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
               {company?.name || 'Murumba Company Ltd'}
             </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div className="topbar-actions">
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -389,7 +392,7 @@ export function App() {
             >
               <RefreshCw size={14} /> {loadingData ? 'Syncing...' : 'Refresh'}
             </button>
-            <div style={{ textAlign: 'right' }}>
+            <div className="topbar-user">
               <div style={{ fontWeight: 600, fontSize: 13 }}>{user.full_name}</div>
               <Badge tone={user.role === 'admin' ? 'danger' : user.role === 'manager' ? 'info' : 'neutral'}>
                 {user.role}

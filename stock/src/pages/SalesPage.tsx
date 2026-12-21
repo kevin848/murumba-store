@@ -423,7 +423,7 @@ export function SalesPage({
             </button>
           </div>
           {soLines.map((line, idx) => (
-            <div key={idx} className="order-line" style={{ display: 'grid', gridTemplateColumns: '2.2fr 0.9fr 1fr 0.8fr auto', gap: 8, marginBottom: 8 }}>
+            <div key={idx} style={{ display: 'grid', gridTemplateColumns: '2.2fr 0.9fr 1fr 0.8fr auto', gap: 8, marginBottom: 8 }}>
               <select className="select" value={line.product_id} onChange={(e) => pickProduct(idx, e.target.value)}>
                 {products.map((p) => (
                   <option key={p.id} value={p.id}>

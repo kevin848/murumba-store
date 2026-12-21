@@ -1,4 +1,5 @@
 const TOKEN_KEY = 'murumba_erp_token'
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
 
 export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY)
@@ -25,7 +26,7 @@ export async function apiRequest<T>(
     headers.set('Authorization', `Bearer ${token}`)
   }
 
-  const res = await fetch(path, { ...options, headers })
+  const res = await fetch(`${API_BASE_URL}${path}`, { ...options, headers })
   if (!res.ok) {
     let message = `Request failed (${res.status})`
     try {
