@@ -423,7 +423,7 @@ export function SalesPage({
             </button>
           </div>
           {soLines.map((line, idx) => (
-            <div key={idx} style={{ display: 'grid', gridTemplateColumns: '2.2fr 0.9fr 1fr 0.8fr auto', gap: 8, marginBottom: 8 }}>
+            <div key={idx} className="line-grid">
               <select className="select" value={line.product_id} onChange={(e) => pickProduct(idx, e.target.value)}>
                 {products.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -517,7 +517,7 @@ export function SalesPage({
       >
         {invoiceOrder && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border)', paddingBottom: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, borderBottom: '1px solid var(--border)', paddingBottom: 12 }}>
               <div>
                 <h2 style={{ fontSize: 18 }}>{company?.name || 'Murumba Company Ltd'}</h2>
                 <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{company?.address}</div>
@@ -530,7 +530,7 @@ export function SalesPage({
               </div>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, fontSize: 13 }}>
               <div>
                 <strong>Bill To:</strong>
                 <div>{invoiceOrder.customer_name}</div>
@@ -541,32 +541,34 @@ export function SalesPage({
               </div>
             </div>
 
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>SKU</th>
-                  <th>Item</th>
-                  <th className="text-right">Qty</th>
-                  <th className="text-right">Unit Price</th>
-                  <th className="text-right">Disc %</th>
-                  <th className="text-right">Line Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {invoiceOrder.items.map((it) => (
-                  <tr key={it.id}>
-                    <td className="mono">{it.product_sku}</td>
-                    <td>{it.product_name}</td>
-                    <td className="text-right">{it.quantity}</td>
-                    <td className="text-right">{formatMoney(it.unit_price, currency)}</td>
-                    <td className="text-right">{Number(it.discount_pct)}%</td>
-                    <td className="text-right">{formatMoney(it.line_total, currency)}</td>
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>SKU</th>
+                    <th>Item</th>
+                    <th className="text-right">Qty</th>
+                    <th className="text-right">Unit Price</th>
+                    <th className="text-right">Disc %</th>
+                    <th className="text-right">Line Total</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {invoiceOrder.items.map((it) => (
+                    <tr key={it.id}>
+                      <td className="mono">{it.product_sku}</td>
+                      <td>{it.product_name}</td>
+                      <td className="text-right">{it.quantity}</td>
+                      <td className="text-right">{formatMoney(it.unit_price, currency)}</td>
+                      <td className="text-right">{Number(it.discount_pct)}%</td>
+                      <td className="text-right">{formatMoney(it.line_total, currency)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
 
-            <div style={{ alignSelf: 'flex-end', width: 260, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+            <div style={{ alignSelf: 'flex-end', width: '100%', maxWidth: 280, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span>Subtotal:</span><span>{formatMoney(invoiceOrder.subtotal, currency)}</span>
               </div>

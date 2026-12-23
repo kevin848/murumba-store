@@ -476,7 +476,7 @@ export function ProcurementPage({
             </button>
           </div>
           {poLines.map((line, idx) => (
-            <div key={idx} style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr auto', gap: 8, marginBottom: 8 }}>
+            <div key={idx} className="line-grid cols-4">
               <select className="select" value={line.product_id} onChange={(e) => handleProductPick(idx, e.target.value)}>
                 {products.map((p) => <option key={p.id} value={p.id}>{p.sku} — {p.name}</option>)}
               </select>

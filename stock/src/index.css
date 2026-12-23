@@ -421,6 +421,7 @@ button, input, select, textarea {
   padding: 10px 12px;
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
+  overflow-wrap: anywhere;
 }
 
 .table tr:hover td {
@@ -433,6 +434,30 @@ button, input, select, textarea {
 
 .mono {
   font-family: ui-monospace, Consolas, monospace;
+}
+
+/* Order/PO line-item grids inside modals */
+.line-grid {
+  display: grid;
+  grid-template-columns: 2.2fr 0.9fr 1fr 0.8fr auto;
+  gap: 8px;
+  margin-bottom: 8px;
+  align-items: center;
+}
+
+.line-grid.cols-4 {
+  grid-template-columns: 2fr 1fr 1fr auto;
+}
+
+@media (max-width: 640px) {
+  .line-grid,
+  .line-grid.cols-4 {
+    grid-template-columns: 1fr 1fr;
+  }
+  .line-grid > :first-child,
+  .line-grid.cols-4 > :first-child {
+    grid-column: 1 / -1;
+  }
 }
 
 /* Badges */
