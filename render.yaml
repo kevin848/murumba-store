@@ -14,3 +14,7 @@ services:
         sync: false
       - key: JWT_SECRET
         sync: false
+      - key: CORS_ORIGINS
+        value: https://murumba-store.pages.dev
+      - key: FRONTEND_URL
+        value: https://murumba-store.pages.dev
