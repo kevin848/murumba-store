@@ -1,5 +1,10 @@
 const TOKEN_KEY = 'murumba_erp_token'
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+// Production builds call /api same-origin, which Cloudflare Pages Functions
+// proxy to the Render backend (functions/api/[[path]].js). VITE_API_BASE_URL
+// is only honored in local dev.
+const API_BASE_URL = import.meta.env.DEV
+  ? (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '')
+  : ''
 
 export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY)
