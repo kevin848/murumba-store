@@ -8,6 +8,7 @@ import smtplib
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, status
+import httpx
 import jwt
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
@@ -62,6 +63,20 @@ def email_delivery_configured() -> bool:
 
 def send_email(email: str, subject: str, body: str) -> None:
     settings = get_settings()
+    if settings.brevo_api_key:
+        resp = httpx.post(
+            "https://api.brevo.com/v3/smtp/email",
+            headers={"api-key": settings.brevo_api_key, "accept": "application/json"},
+            json={
+                "sender": {"email": settings.smtp_from_email or settings.smtp_username},
+                "to": [{"email": email}],
+                "subject": subject,
+                "textContent": body,
+            },
+            timeout=15,
+        )
+        resp.raise_for_status()
+        return
     message = EmailMessage()
     message["Subject"] = subject
     message["From"] = settings.smtp_from_email

@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     smtp_username: str = ""
     smtp_password: str = ""
     smtp_from_email: str = ""
+    brevo_api_key: str = ""
     frontend_url: str = "http://localhost:5173"
 
     model_config = SettingsConfigDict(
