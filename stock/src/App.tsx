@@ -189,13 +189,14 @@ export function App() {
     setLoggingIn(true)
     setLoginError('')
     try {
-      const res = await apiRequest<{ challenge_token: string; destination: string }>('/api/auth/login', {
+      const res = await apiRequest<{ access_token: string; user: User }>('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ username: uName, password: pwd }),
       })
-      setOtpChallenge(res)
-      setOtpCode('')
-      setPassword('')
+      setToken(res.access_token)
+      setUser(res.user)
+      setActiveTab('dashboard')
+      await loadAll(res.user)
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : 'Unable to sign in')
     } finally {

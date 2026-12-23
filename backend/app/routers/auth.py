@@ -194,7 +194,7 @@ def initial_company_setup(payload: InitialSetupRequest, db: Session = Depends(ge
     return TokenResponse(access_token=token, user=UserOut.model_validate(admin_user))
 
 
-@router.post("/auth/login", response_model=LoginChallengeResponse, status_code=status.HTTP_202_ACCEPTED)
+@router.post("/auth/login", response_model=TokenResponse)
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
     user = db.scalar(select(User).where(User.username == payload.username.strip()))
     if user is None or not verify_password(payload.password, user.password_hash):
@@ -208,45 +208,12 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
             detail="Account is disabled. Contact an administrator.",
         )
 
-    if not email_delivery_configured():
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Sign-in email is not configured. Contact your system administrator.",
-        )
-
-    now = int(datetime.now(timezone.utc).timestamp())
-    challenge_token = secrets.token_urlsafe(32)
-    challenge_hash = hashlib.sha256(challenge_token.encode("utf-8")).hexdigest()
-    code = f"{secrets.randbelow(1_000_000):06d}"
-    db.execute(
-        update(LoginOTPChallenge)
-        .where(LoginOTPChallenge.user_id == user.id, LoginOTPChallenge.consumed_at.is_(None))
-        .values(consumed_at=now)
-    )
-    db.add(
-        LoginOTPChallenge(
-            user_id=user.id,
-            challenge_hash=challenge_hash,
-            code_hash=_login_otp_hash(challenge_hash, code),
-            expires_at=now + LOGIN_OTP_LIFETIME_SECONDS,
-        )
-    )
-    db.flush()
-    try:
-        send_login_otp_email(user.email, code)
-    except Exception as exc:
-        db.rollback()
-        logger.exception("Unable to send sign-in verification email")
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Unable to send sign-in code. Please try again later.",
-        ) from exc
-
+    user.last_login_at = datetime.now(timezone.utc)
     db.commit()
-    return LoginChallengeResponse(
-        challenge_token=challenge_token,
-        destination=_mask_email(user.email),
-    )
+    db.refresh(user)
+
+    token = create_access_token(user.id, user.username, user.role)
+    return TokenResponse(access_token=token, user=UserOut.model_validate(user))
 
 
 @router.post("/auth/login/verify-otp", response_model=TokenResponse)
