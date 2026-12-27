@@ -37,7 +37,9 @@ import type {
   PurchaseOrder,
   SalesOrder,
   SetupStatus,
+  StockAdjustment,
   StockMovement,
+  StockReturn,
   Supplier,
   User,
   Warehouse,
@@ -78,6 +80,8 @@ export function App() {
   const [warehouses, setWarehouses] = useState<Warehouse[]>([])
   const [transfers, setTransfers] = useState<WarehouseTransfer[]>([])
   const [movements, setMovements] = useState<StockMovement[]>([])
+  const [adjustments, setAdjustments] = useState<StockAdjustment[]>([])
+  const [stockReturns, setStockReturns] = useState<StockReturn[]>([])
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([])
   const [customers, setCustomers] = useState<Customer[]>([])
@@ -104,6 +108,8 @@ export function App() {
         whRes,
         trRes,
         movRes,
+        adjRes,
+        retRes,
         supRes,
         poRes,
         custRes,
@@ -122,6 +128,8 @@ export function App() {
         apiRequest<Warehouse[]>('/api/warehouses'),
         apiRequest<WarehouseTransfer[]>('/api/transfers'),
         apiRequest<StockMovement[]>('/api/stock-movements?limit=120'),
+        apiRequest<StockAdjustment[]>('/api/inventory/adjustments'),
+        apiRequest<StockReturn[]>('/api/inventory/returns'),
         apiRequest<Supplier[]>('/api/suppliers'),
         apiRequest<PurchaseOrder[]>('/api/purchase-orders'),
         apiRequest<Customer[]>('/api/customers'),
@@ -141,6 +149,8 @@ export function App() {
       setWarehouses(whRes)
       setTransfers(trRes)
       setMovements(movRes)
+      setAdjustments(adjRes)
+      setStockReturns(retRes)
       setSuppliers(supRes)
       setPurchaseOrders(poRes)
       setCustomers(custRes)
@@ -290,18 +300,20 @@ export function App() {
   const currency = company?.currency || 'USD'
   const canSeeFinance = user.role === 'admin' || user.role === 'manager'
 
-  const navItems: Array<{ id: NavTab; label: string; icon: typeof LayoutDashboard; section: string; hidden?: boolean }> = [
-    { id: 'dashboard', label: 'Executive Dashboard', icon: LayoutDashboard, section: 'Operations' },
-    { id: 'inventory', label: 'Stock & Products', icon: Boxes, section: 'Operations' },
-    { id: 'warehouses', label: 'Warehouses & Transfers', icon: WarehouseIcon, section: 'Operations' },
-    { id: 'procurement', label: 'Suppliers & POs', icon: Truck, section: 'Supply & Sales' },
-    { id: 'sales', label: 'Customers & Sales', icon: ShoppingBag, section: 'Supply & Sales' },
-    { id: 'finance', label: 'Expenses & P&L', icon: BarChart3, section: 'Company & Finance', hidden: !canSeeFinance },
-    { id: 'company', label: user.role === 'admin' ? 'Team, Audit & Settings' : 'Team & Departments', icon: Users, section: 'Company & Finance' },
+  const pendingCount = adjustments.filter((a) => a.status === 'pending').length
+
+  const navItems: Array<{ id: NavTab; label: string; icon: typeof LayoutDashboard; section: string; hidden?: boolean; badge?: number }> = [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, section: 'Daily Stock Work' },
+    { id: 'inventory', label: 'Catalog & Counts', icon: Boxes, section: 'Daily Stock Work', badge: pendingCount || undefined },
+    { id: 'procurement', label: 'Stock In (Suppliers)', icon: Truck, section: 'Daily Stock Work' },
+    { id: 'sales', label: 'Stock Out (Sales)', icon: ShoppingBag, section: 'Daily Stock Work' },
+    { id: 'warehouses', label: 'Locations & History', icon: WarehouseIcon, section: 'Daily Stock Work' },
+    { id: 'finance', label: 'Money & Reports', icon: BarChart3, section: 'Management', hidden: !canSeeFinance },
+    { id: 'company', label: user.role === 'admin' ? 'Team & Settings' : 'Team', icon: Users, section: 'Management' },
   ]
 
   const visibleNav = navItems.filter((n) => !n.hidden)
-  const sections = ['Operations', 'Supply & Sales', 'Company & Finance']
+  const sections = ['Daily Stock Work', 'Management']
   const pageTitle = visibleNav.find((n) => n.id === activeTab)?.label || 'Dashboard'
 
   return (
@@ -341,7 +353,21 @@ export function App() {
                     }}
                   >
                     <Icon size={17} />
-                    <span>{item.label}</span>
+                    <span style={{ flex: 1 }}>{item.label}</span>
+                    {item.badge ? (
+                      <span
+                        style={{
+                          background: '#f59e0b',
+                          color: '#0f172a',
+                          fontSize: 11,
+                          fontWeight: 700,
+                          borderRadius: 999,
+                          padding: '1px 7px',
+                        }}
+                      >
+                        {item.badge}
+                      </span>
+                    ) : null}
                   </button>
                 )
               })}
@@ -419,6 +445,8 @@ export function App() {
               products={products}
               categories={categories}
               warehouses={warehouses}
+              adjustments={adjustments}
+              stockReturns={stockReturns}
               currency={currency}
               role={user.role}
               onReload={() => loadAll(user)}
@@ -453,6 +481,7 @@ export function App() {
             <SalesPage
               customers={customers}
               salesOrders={salesOrders}
+              stockReturns={stockReturns}
               products={products}
               warehouses={warehouses}
               company={company}

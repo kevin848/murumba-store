@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowRightLeft, CheckCircle2, Edit3, MapPin, Plus, Trash2 } from 'lucide-react'
-import { apiRequest, formatMoney, statusTone } from '../api'
+import { apiRequest, formatMoney, movementLabel, reasonLabel, statusTone } from '../api'
 import { Badge, Modal } from '../components/UI'
 import type { Product, StockMovement, UserRole, Warehouse, WarehouseTransfer } from '../types'
 
@@ -380,16 +380,27 @@ export function WarehousesPage({
                 {movements.map((m) => (
                   <tr key={m.id}>
                     <td style={{ fontSize: 12, color: 'var(--text-muted)' }}>{new Date(m.created_at).toLocaleString()}</td>
-                    <td><Badge tone={statusTone(m.movement_type)}>{m.movement_type}</Badge></td>
+                    <td><Badge tone={statusTone(m.movement_type)}>{movementLabel(m.movement_type)}</Badge></td>
                     <td className="mono">{m.product_sku}</td>
                     <td>{m.product_name}</td>
                     <td>{m.warehouse_name}</td>
-                    <td className="text-right" style={{ fontWeight: 600, color: m.quantity_change >= 0 ? 'var(--success)' : 'var(--danger)' }}>
-                      {m.quantity_change >= 0 ? `+${m.quantity_change}` : m.quantity_change}
+                    <td className="text-right" style={{ fontWeight: 600 }}>
+                      {m.quantity_change !== 0 ? (
+                        <span style={{ color: m.quantity_change > 0 ? 'var(--success)' : 'var(--danger)' }}>
+                          {m.quantity_change > 0 ? `+${m.quantity_change}` : m.quantity_change}
+                        </span>
+                      ) : m.damaged_quantity ? (
+                        <span style={{ color: 'var(--danger)' }}>{m.damaged_quantity} dmg</span>
+                      ) : (
+                        '0'
+                      )}
                     </td>
                     <td className="text-right">{m.balance_after}</td>
                     <td>{m.username || 'system'}</td>
-                    <td style={{ fontSize: 12.5 }}>{m.notes}</td>
+                    <td style={{ fontSize: 12.5 }}>
+                      {m.reason ? `${reasonLabel(m.reason)} — ` : ''}
+                      {m.notes}
+                    </td>
                   </tr>
                 ))}
               </tbody>

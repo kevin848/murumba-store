@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { CreditCard, FileText, Plus, Printer, Trash2 } from 'lucide-react'
-import { apiRequest, formatMoney, statusTone } from '../api'
+import { CreditCard, FileText, MinusCircle, Plus, Printer, RotateCcw, Trash2 } from 'lucide-react'
+import { apiRequest, formatMoney, reasonLabel, statusTone } from '../api'
 import { Badge, Modal } from '../components/UI'
-import type { CompanyProfile, Customer, Product, SalesOrder, UserRole, Warehouse } from '../types'
+import type { CompanyProfile, Customer, Product, SalesOrder, StockReturn, UserRole, Warehouse } from '../types'
 
 interface SOLineDraft {
   product_id: string
@@ -14,6 +14,7 @@ interface SOLineDraft {
 export function SalesPage({
   customers,
   salesOrders,
+  stockReturns,
   products,
   warehouses,
   company,
@@ -23,6 +24,7 @@ export function SalesPage({
 }: {
   customers: Customer[]
   salesOrders: SalesOrder[]
+  stockReturns: StockReturn[]
   products: Product[]
   warehouses: Warehouse[]
   company: CompanyProfile | null
@@ -31,8 +33,9 @@ export function SalesPage({
   onReload: () => Promise<void>
 }) {
   const canManage = role === 'admin' || role === 'manager'
-  const [subTab, setSubTab] = useState<'orders' | 'customers'>('orders')
+  const [subTab, setSubTab] = useState<'orders' | 'returns' | 'customers'>('orders')
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [saving, setSaving] = useState(false)
 
   // Customer modal
@@ -62,10 +65,55 @@ export function SalesPage({
     },
   ])
 
+  // Record Return modal (resell vs damaged/discard)
+  const [retOpen, setRetOpen] = useState(false)
+  const [retOrderId, setRetOrderId] = useState('')
+  const [retProductId, setRetProductId] = useState('')
+  const [retWhId, setRetWhId] = useState('')
+  const [retGoodQty, setRetGoodQty] = useState('0')
+  const [retDamagedQty, setRetDamagedQty] = useState('0')
+  const [retReason, setRetReason] = useState('customer_return')
+  const [retNotes, setRetNotes] = useState('')
+
+  // Internal Use / Non-Sale Stock Out modal
+  const [outOpen, setOutOpen] = useState(false)
+  const [outProductId, setOutProductId] = useState('')
+  const [outWhId, setOutWhId] = useState('')
+  const [outQty, setOutQty] = useState('1')
+  const [outType, setOutType] = useState<'internal_use' | 'dispatch' | 'damaged'>('internal_use')
+  const [outNotes, setOutNotes] = useState('')
+
+  // Cancel dispatched order modal (choose resell vs damaged/discard)
+  const [cancelOrder, setCancelOrder] = useState<SalesOrder | null>(null)
+  const [cancelCondition, setCancelCondition] = useState<'resell' | 'damaged_discard'>('resell')
+  const [cancelNotes, setCancelNotes] = useState('')
+
   // Invoice & Payment modals
   const [invoiceOrder, setInvoiceOrder] = useState<SalesOrder | null>(null)
   const [payOrder, setPayOrder] = useState<SalesOrder | null>(null)
   const [payAmount, setPayAmount] = useState('0')
+
+  const openReturnModal = () => {
+    setRetOrderId('')
+    setRetProductId(products[0] ? String(products[0].id) : '')
+    setRetWhId(warehouses[0] ? String(warehouses[0].id) : '')
+    setRetGoodQty('0')
+    setRetDamagedQty('0')
+    setRetReason('customer_return')
+    setRetNotes('')
+    setError('')
+    setRetOpen(true)
+  }
+
+  const openInternalOutModal = () => {
+    setOutProductId(products[0] ? String(products[0].id) : '')
+    setOutWhId(warehouses[0] ? String(warehouses[0].id) : '')
+    setOutQty('1')
+    setOutType('internal_use')
+    setOutNotes('')
+    setError('')
+    setOutOpen(true)
+  }
 
   const handleCreateCustomer = async () => {
     setSaving(true)
@@ -116,6 +164,7 @@ export function SalesPage({
   const handleCreateSO = async () => {
     setSaving(true)
     setError('')
+    setNotice('')
     try {
       await apiRequest('/api/sales-orders', {
         method: 'POST',
@@ -136,6 +185,7 @@ export function SalesPage({
       })
       setSoOpen(false)
       setSoNotes('')
+      setNotice('Sales order created and stock reserved.')
       await onReload()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create sales order')
@@ -144,16 +194,103 @@ export function SalesPage({
     }
   }
 
-  const handleStatusChange = async (soId: number, status: SalesOrder['status']) => {
+  const handleStatusChange = async (so: SalesOrder, status: SalesOrder['status']) => {
+    if (status === 'cancelled' && (so.status === 'shipped' || so.status === 'delivered')) {
+      setCancelOrder(so)
+      setCancelCondition('resell')
+      setCancelNotes('')
+      return
+    }
     setError('')
     try {
-      await apiRequest(`/api/sales-orders/${soId}/status`, {
+      await apiRequest(`/api/sales-orders/${so.id}/status`, {
         method: 'POST',
         body: JSON.stringify({ status }),
       })
       await onReload()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update order status')
+    }
+  }
+
+  const handleConfirmCancelOrder = async () => {
+    if (!cancelOrder) return
+    setSaving(true)
+    setError('')
+    try {
+      await apiRequest(`/api/sales-orders/${cancelOrder.id}/status`, {
+        method: 'POST',
+        body: JSON.stringify({
+          status: 'cancelled',
+          restock_condition: cancelCondition,
+          notes: cancelNotes,
+        }),
+      })
+      setCancelOrder(null)
+      setNotice(
+        cancelCondition === 'resell'
+          ? 'Order cancelled and items returned to sellable stock.'
+          : 'Order cancelled and items logged as damaged / discarded (not restocked).',
+      )
+      await onReload()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to cancel order')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleRecordReturn = async () => {
+    setSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      await apiRequest('/api/inventory/returns', {
+        method: 'POST',
+        body: JSON.stringify({
+          sales_order_id: retOrderId ? Number(retOrderId) : null,
+          product_id: Number(retProductId),
+          warehouse_id: Number(retWhId),
+          quantity_resellable: Number(retGoodQty) || 0,
+          quantity_damaged: Number(retDamagedQty) || 0,
+          reason: retReason,
+          notes: retNotes,
+        }),
+      })
+      setRetOpen(false)
+      setNotice('Return recorded: resellable items restocked, damaged items logged separately.')
+      setSubTab('returns')
+      await onReload()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to record return')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleRecordStockOut = async () => {
+    setSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      await apiRequest('/api/inventory/stock-out', {
+        method: 'POST',
+        body: JSON.stringify({
+          product_id: Number(outProductId),
+          warehouse_id: Number(outWhId),
+          quantity: Number(outQty),
+          movement_type: outType,
+          reason: outType,
+          notes: outNotes,
+        }),
+      })
+      setOutOpen(false)
+      setNotice('Stock out recorded and shelf balance updated.')
+      await onReload()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to record stock out')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -178,24 +315,49 @@ export function SalesPage({
   return (
     <div>
       {error && <div className="alert-error">{error}</div>}
+      {notice && (
+        <div
+          className="card"
+          style={{
+            marginBottom: 14,
+            padding: '10px 14px',
+            borderLeft: '4px solid var(--success)',
+            background: 'var(--success-soft)',
+            color: '#065f46',
+            fontSize: 13,
+          }}
+        >
+          {notice}
+        </div>
+      )}
+
       <div className="toolbar">
         <div className="tabs">
           <button type="button" className={`tab-btn ${subTab === 'orders' ? 'active' : ''}`} onClick={() => setSubTab('orders')}>
-            Sales Orders &amp; Invoices ({salesOrders.length})
+            Sales &amp; Invoices ({salesOrders.length})
+          </button>
+          <button type="button" className={`tab-btn ${subTab === 'returns' ? 'active' : ''}`} onClick={() => setSubTab('returns')}>
+            Returns ({stockReturns.length})
           </button>
           <button type="button" className={`tab-btn ${subTab === 'customers' ? 'active' : ''}`} onClick={() => setSubTab('customers')}>
-            Wholesale Customers ({customers.length})
+            Customers ({customers.length})
           </button>
         </div>
 
         <div className="toolbar-left">
+          <button type="button" className="btn btn-secondary" disabled={products.length === 0 || warehouses.length === 0} onClick={openInternalOutModal}>
+            <MinusCircle size={15} /> Internal Use
+          </button>
+          <button type="button" className="btn btn-secondary" disabled={products.length === 0 || warehouses.length === 0} onClick={openReturnModal}>
+            <RotateCcw size={15} /> Record Return
+          </button>
           {canManage && (
             <button type="button" className="btn btn-secondary" onClick={() => setCustOpen(true)}>
-              <Plus size={15} /> Add Customer
+              <Plus size={15} /> Customer
             </button>
           )}
-          <button type="button" className="btn btn-primary" onClick={() => setSoOpen(true)}>
-            <Plus size={15} /> New Sales Order
+          <button type="button" className="btn btn-primary" disabled={customers.length === 0 || warehouses.length === 0 || products.length === 0} onClick={() => setSoOpen(true)}>
+            <Plus size={15} /> New Sale
           </button>
         </div>
       </div>
@@ -208,8 +370,8 @@ export function SalesPage({
                 <tr>
                   <th>Order / Invoice</th>
                   <th>Customer</th>
-                  <th>Fulfillment Warehouse</th>
-                  <th>Order Status</th>
+                  <th>Location</th>
+                  <th>Status</th>
                   <th>Payment</th>
                   <th className="text-right">Total / Paid</th>
                   <th className="text-right">Actions</th>
@@ -230,7 +392,7 @@ export function SalesPage({
                         style={{ width: 130, padding: '4px 8px', fontSize: 12.5 }}
                         value={so.status}
                         disabled={so.status === 'cancelled'}
-                        onChange={(e) => handleStatusChange(so.id, e.target.value as SalesOrder['status'])}
+                        onChange={(e) => void handleStatusChange(so, e.target.value as SalesOrder['status'])}
                       >
                         <option value="draft">draft</option>
                         <option value="confirmed">confirmed</option>
@@ -266,6 +428,69 @@ export function SalesPage({
                     </td>
                   </tr>
                 ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {subTab === 'returns' && (
+        <div className="card">
+          <div className="card-header">
+            <div>
+              <h3 className="card-title">Customer Returns (Good to Resell vs. Damaged / Discard)</h3>
+              <p style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                Keep sellable stock accurate by separating undamaged returns from damaged or discarded items.
+              </p>
+            </div>
+            <button type="button" className="btn btn-primary btn-sm" disabled={products.length === 0 || warehouses.length === 0} onClick={openReturnModal}>
+              <RotateCcw size={13} /> Record Return
+            </button>
+          </div>
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Return #</th>
+                  <th>Item</th>
+                  <th>Order</th>
+                  <th>Location</th>
+                  <th className="text-right">Good to Resell</th>
+                  <th className="text-right">Damaged / Discard</th>
+                  <th>Reason &amp; Notes</th>
+                  <th>Date</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stockReturns.map((r) => (
+                  <tr key={r.id}>
+                    <td className="mono" style={{ fontWeight: 600 }}>{r.return_number}</td>
+                    <td>
+                      <div style={{ fontWeight: 600 }}>{r.product_name}</div>
+                      <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{r.product_sku}</div>
+                    </td>
+                    <td className="mono">{r.sales_order_number || '—'}</td>
+                    <td>{r.warehouse_name}</td>
+                    <td className="text-right" style={{ color: 'var(--success)', fontWeight: 600 }}>
+                      {r.quantity_resellable > 0 ? `+${r.quantity_resellable}` : '0'}
+                    </td>
+                    <td className="text-right" style={{ color: r.quantity_damaged > 0 ? 'var(--danger)' : 'var(--text-muted)', fontWeight: 600 }}>
+                      {r.quantity_damaged}
+                    </td>
+                    <td>
+                      <div>{reasonLabel(r.reason)}</div>
+                      {r.notes && <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{r.notes}</div>}
+                    </td>
+                    <td style={{ fontSize: 12, color: 'var(--text-muted)' }}>{new Date(r.created_at).toLocaleDateString()}</td>
+                  </tr>
+                ))}
+                {stockReturns.length === 0 && (
+                  <tr>
+                    <td colSpan={8} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>
+                      No returns recorded yet. Click <strong>Record Return</strong> when items come back from a customer.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -311,10 +536,157 @@ export function SalesPage({
         </div>
       )}
 
+      {/* Record Return Modal */}
+      <Modal
+        open={retOpen}
+        title="Record Returned Items"
+        onClose={() => setRetOpen(false)}
+        footer={
+          <>
+            <button type="button" className="btn btn-secondary" onClick={() => setRetOpen(false)}>Cancel</button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={saving || (Number(retGoodQty) <= 0 && Number(retDamagedQty) <= 0)}
+              onClick={handleRecordReturn}
+            >
+              {saving ? 'Saving...' : 'Save Return'}
+            </button>
+          </>
+        }
+      >
+        <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 12 }}>
+          Separate items that are <strong>good to resell</strong> (put back on the shelf) from items that are <strong>damaged / discard</strong> (tracked separately).
+        </p>
+        <div className="form-grid">
+          <div className="form-group">
+            <label className="form-label">Linked Order (optional)</label>
+            <select className="select" value={retOrderId} onChange={(e) => setRetOrderId(e.target.value)}>
+              <option value="">No specific order</option>
+              {salesOrders.map((so) => (
+                <option key={so.id} value={so.id}>{so.order_number} — {so.customer_name}</option>
+              ))}
+            </select>
+          </div>
+          <div className="form-group">
+            <label className="form-label">Return Location</label>
+            <select className="select" value={retWhId} onChange={(e) => setRetWhId(e.target.value)}>
+              {warehouses.map((w) => (
+                <option key={w.id} value={w.id}>{w.name} ({w.code})</option>
+              ))}
+            </select>
+          </div>
+          <div className="form-group full">
+            <label className="form-label">Item</label>
+            <select className="select" value={retProductId} onChange={(e) => setRetProductId(e.target.value)}>
+              {products.map((p) => (
+                <option key={p.id} value={p.id}>{p.sku} — {p.name}</option>
+              ))}
+            </select>
+          </div>
+          <div className="form-group">
+            <label className="form-label">Good to Resell (+ adds to shelf)</label>
+            <input className="input" type="number" min="0" value={retGoodQty} onChange={(e) => setRetGoodQty(e.target.value)} />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Damaged / Discard (not restocked)</label>
+            <input className="input" type="number" min="0" value={retDamagedQty} onChange={(e) => setRetDamagedQty(e.target.value)} />
+          </div>
+          <div className="form-group full">
+            <label className="form-label">Notes</label>
+            <input className="input" value={retNotes} onChange={(e) => setRetNotes(e.target.value)} placeholder="e.g. Packaging torn in transit" />
+          </div>
+        </div>
+      </Modal>
+
+      {/* Internal Use / Non-Sale Stock Out Modal */}
+      <Modal
+        open={outOpen}
+        title="Record Internal Use / Stock Out"
+        onClose={() => setOutOpen(false)}
+        footer={
+          <>
+            <button type="button" className="btn btn-secondary" onClick={() => setOutOpen(false)}>Cancel</button>
+            <button type="button" className="btn btn-primary" disabled={saving || Number(outQty) <= 0} onClick={handleRecordStockOut}>
+              {saving ? 'Saving...' : 'Confirm Stock Out'}
+            </button>
+          </>
+        }
+      >
+        <div className="form-grid">
+          <div className="form-group full">
+            <label className="form-label">Item</label>
+            <select className="select" value={outProductId} onChange={(e) => setOutProductId(e.target.value)}>
+              {products.map((p) => (
+                <option key={p.id} value={p.id}>{p.sku} — {p.name} (Available: {p.total_available})</option>
+              ))}
+            </select>
+          </div>
+          <div className="form-group">
+            <label className="form-label">Location</label>
+            <select className="select" value={outWhId} onChange={(e) => setOutWhId(e.target.value)}>
+              {warehouses.map((w) => (
+                <option key={w.id} value={w.id}>{w.name} ({w.code})</option>
+              ))}
+            </select>
+          </div>
+          <div className="form-group">
+            <label className="form-label">Type</label>
+            <select className="select" value={outType} onChange={(e) => setOutType(e.target.value as 'internal_use' | 'dispatch' | 'damaged')}>
+              <option value="internal_use">Internal / Office Use</option>
+              <option value="dispatch">Dispatch / Sample (No Invoice)</option>
+              <option value="damaged">Damaged / Write-off</option>
+            </select>
+          </div>
+          <div className="form-group">
+            <label className="form-label">Quantity</label>
+            <input className="input" type="number" min="1" value={outQty} onChange={(e) => setOutQty(e.target.value)} />
+          </div>
+          <div className="form-group full">
+            <label className="form-label">Notes / Reason</label>
+            <input className="input" value={outNotes} onChange={(e) => setOutNotes(e.target.value)} placeholder="e.g. Used for shop display or staff lunchroom" />
+          </div>
+        </div>
+      </Modal>
+
+      {/* Cancel Dispatched Order Modal */}
+      <Modal
+        open={!!cancelOrder}
+        title={cancelOrder ? `Cancel Order — ${cancelOrder.order_number}` : ''}
+        onClose={() => setCancelOrder(null)}
+        footer={
+          <>
+            <button type="button" className="btn btn-secondary" onClick={() => setCancelOrder(null)}>Keep Order</button>
+            <button type="button" className="btn btn-primary" disabled={saving} onClick={handleConfirmCancelOrder}>
+              {saving ? 'Cancelling...' : 'Confirm Cancel'}
+            </button>
+          </>
+        }
+      >
+        <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 12 }}>
+          This order already left the shelf. Should the returned items go back into sellable stock?
+        </p>
+        <div className="form-group" style={{ marginBottom: 12 }}>
+          <label className="form-label">Condition of Returned Items</label>
+          <select
+            className="select"
+            value={cancelCondition}
+            onChange={(e) => setCancelCondition(e.target.value as 'resell' | 'damaged_discard')}
+          >
+            <option value="resell">Good to resell (add back to shelf stock)</option>
+            <option value="damaged_discard">Damaged / discard (do NOT add back to stock)</option>
+          </select>
+        </div>
+        <div className="form-group">
+          <label className="form-label">Reason / Notes</label>
+          <input className="input" value={cancelNotes} onChange={(e) => setCancelNotes(e.target.value)} placeholder="Optional note" />
+        </div>
+      </Modal>
+
       {/* New Customer Modal */}
       <Modal
         open={custOpen}
-        title="Add Wholesale Customer"
+        title="Add Customer"
         onClose={() => setCustOpen(false)}
         footer={
           <>
@@ -367,13 +739,13 @@ export function SalesPage({
       <Modal
         open={soOpen}
         wide
-        title="Create Wholesale Sales Order"
+        title="New Sales Order"
         onClose={() => setSoOpen(false)}
         footer={
           <>
             <button type="button" className="btn btn-secondary" onClick={() => setSoOpen(false)}>Cancel</button>
             <button type="button" className="btn btn-primary" disabled={saving || soLines.length === 0} onClick={handleCreateSO}>
-              {saving ? 'Confirming...' : `Confirm Order & Reserve Stock (${formatMoney(soTotal, currency)})`}
+              {saving ? 'Confirming...' : `Confirm Sale & Reserve Stock (${formatMoney(soTotal, currency)})`}
             </button>
           </>
         }
@@ -386,7 +758,7 @@ export function SalesPage({
             </select>
           </div>
           <div className="form-group">
-            <label className="form-label">Dispatch Warehouse</label>
+            <label className="form-label">Dispatch Location</label>
             <select className="select" value={soWhId} onChange={(e) => setSoWhId(e.target.value)}>
               {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name} ({w.code})</option>)}
             </select>
@@ -504,7 +876,7 @@ export function SalesPage({
       <Modal
         open={!!invoiceOrder}
         wide
-        title={invoiceOrder ? `Wholesale Invoice — ${invoiceOrder.invoice_number}` : ''}
+        title={invoiceOrder ? `Invoice — ${invoiceOrder.invoice_number}` : ''}
         onClose={() => setInvoiceOrder(null)}
         footer={
           <>

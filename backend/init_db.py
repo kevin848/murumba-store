@@ -11,7 +11,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
 from app.config import get_settings
-from app.database import Base, SessionLocal, engine
+from app.database import Base, SessionLocal, engine, ensure_schema_upgrades
 from app.seed import seed_database
 
 
@@ -63,6 +63,7 @@ def main() -> None:
 
     ensure_postgres_database()
     Base.metadata.create_all(bind=engine)
+    ensure_schema_upgrades(engine)
     print("Database schema verified.")
 
     if args.reset_clean:

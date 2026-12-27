@@ -10,8 +10,11 @@ from app.models import (
     Category,
     Product,
     PurchaseOrderItem,
+    SalesOrder,
     SalesOrderItem,
+    StockAdjustment,
     StockMovement,
+    StockReturn,
     StorageBin,
     User,
     Warehouse,
@@ -25,9 +28,14 @@ from app.schemas import (
     ProductCreate,
     ProductOut,
     ProductUpdate,
+    StockAdjustmentOut,
     StockAdjustmentRequest,
+    StockAdjustmentReviewRequest,
     StockByWarehouseOut,
     StockMovementOut,
+    StockOutRequest,
+    StockReturnCreate,
+    StockReturnOut,
     StorageBinCreate,
     StorageBinOut,
     TransferItemOut,
@@ -66,12 +74,19 @@ def _serialize_product(prod: Product) -> ProductOut:
             )
         )
     total_available = total_on_hand - total_reserved
+    if total_available <= 0:
+        stock_status = "out_of_stock"
+    elif total_available <= prod.reorder_level:
+        stock_status = "low_stock"
+    else:
+        stock_status = "in_stock"
     out = ProductOut.model_validate(prod)
     out.category_name = prod.category.name if prod.category else None
     out.total_on_hand = total_on_hand
     out.total_reserved = total_reserved
     out.total_available = total_available
     out.low_stock = total_available <= prod.reorder_level
+    out.stock_status = stock_status
     out.warehouse_breakdown = breakdown
     return out
 
@@ -279,6 +294,7 @@ def list_products(
     search: str | None = Query(default=None),
     category_id: int | None = Query(default=None),
     low_stock_only: bool = Query(default=False),
+    stock_status: str | None = Query(default=None),
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
@@ -304,6 +320,8 @@ def list_products(
         ]
     if low_stock_only:
         serialized = [p for p in serialized if p.low_stock]
+    if stock_status in ("in_stock", "low_stock", "out_of_stock"):
+        serialized = [p for p in serialized if p.stock_status == stock_status]
     return serialized
 
 
@@ -334,6 +352,7 @@ def create_product(
         reorder_level=payload.reorder_level,
         reorder_quantity=payload.reorder_quantity,
         weight_kg=payload.weight_kg,
+        image_url=payload.image_url.strip(),
         is_active=payload.is_active,
     )
     db.add(prod)
@@ -441,7 +460,75 @@ def delete_product(
     db.commit()
 
 
-# --- Stock Adjustments & Movements ---
+# --- Stock Adjustments (Physical Counts with Manager Approval), Stock Out & Returns ---
+def _serialize_adjustment(adj: StockAdjustment) -> StockAdjustmentOut:
+    return StockAdjustmentOut(
+        id=adj.id,
+        adjustment_number=adj.adjustment_number,
+        product_id=adj.product_id,
+        product_sku=adj.product.sku if adj.product else "",
+        product_name=adj.product.name if adj.product else "",
+        warehouse_id=adj.warehouse_id,
+        warehouse_name=adj.warehouse.name if adj.warehouse else "",
+        bin_id=adj.bin_id,
+        expected_qty=adj.expected_qty,
+        counted_qty=adj.counted_qty,
+        quantity_change=adj.quantity_change,
+        reason=adj.reason,
+        notes=adj.notes,
+        status=adj.status,
+        requested_by_username=adj.requested_by.username if adj.requested_by else "system",
+        reviewed_by_username=adj.reviewed_by.username if adj.reviewed_by else None,
+        review_notes=adj.review_notes,
+        reviewed_at=adj.reviewed_at,
+        created_at=adj.created_at,
+    )
+
+
+def _serialize_return(ret: StockReturn) -> StockReturnOut:
+    return StockReturnOut(
+        id=ret.id,
+        return_number=ret.return_number,
+        sales_order_id=ret.sales_order_id,
+        sales_order_number=ret.sales_order.order_number if ret.sales_order else None,
+        product_id=ret.product_id,
+        product_sku=ret.product.sku if ret.product else "",
+        product_name=ret.product.name if ret.product else "",
+        warehouse_id=ret.warehouse_id,
+        warehouse_name=ret.warehouse.name if ret.warehouse else "",
+        quantity_resellable=ret.quantity_resellable,
+        quantity_damaged=ret.quantity_damaged,
+        reason=ret.reason,
+        notes=ret.notes,
+        username=ret.created_by.username if ret.created_by else "system",
+        created_at=ret.created_at,
+    )
+
+
+@router.get("/inventory/adjustments", response_model=list[StockAdjustmentOut])
+def list_stock_adjustments(
+    adj_status: str | None = Query(default=None, alias="status"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    stmt = (
+        select(StockAdjustment)
+        .options(
+            joinedload(StockAdjustment.product),
+            joinedload(StockAdjustment.warehouse),
+            joinedload(StockAdjustment.requested_by),
+            joinedload(StockAdjustment.reviewed_by),
+        )
+        .order_by(StockAdjustment.created_at.desc(), StockAdjustment.id.desc())
+    )
+    if adj_status in ("pending", "approved", "rejected"):
+        stmt = stmt.where(StockAdjustment.status == adj_status)
+    if current_user.role == "staff":
+        stmt = stmt.where(StockAdjustment.requested_by_user_id == current_user.id)
+    rows = list(db.scalars(stmt))
+    return [_serialize_adjustment(r) for r in rows]
+
+
 @router.post("/inventory/adjust", status_code=status.HTTP_200_OK)
 def adjust_stock(
     payload: StockAdjustmentRequest,
@@ -452,8 +539,77 @@ def adjust_stock(
     wh = db.get(Warehouse, payload.warehouse_id)
     if prod is None or wh is None:
         raise HTTPException(status_code=404, detail="Product or warehouse not found")
-    if payload.quantity_change == 0:
-        raise HTTPException(status_code=400, detail="Quantity change cannot be zero")
+
+    existing_stock = db.scalar(
+        select(WarehouseStock).where(
+            WarehouseStock.warehouse_id == wh.id,
+            WarehouseStock.product_id == prod.id,
+        )
+    )
+    expected_qty = existing_stock.quantity_on_hand if existing_stock else 0
+
+    if payload.counted_qty is not None:
+        counted_qty = payload.counted_qty
+        qty_change = counted_qty - expected_qty
+    elif payload.quantity_change is not None:
+        qty_change = payload.quantity_change
+        counted_qty = expected_qty + qty_change
+    else:
+        raise HTTPException(status_code=400, detail="Provide either counted_qty or quantity_change")
+
+    if qty_change == 0:
+        raise HTTPException(status_code=400, detail="No stock difference to record (counted matches system)")
+    if counted_qty < 0:
+        raise HTTPException(status_code=400, detail="Resulting stock quantity cannot be negative")
+
+    is_manager = current_user.role in ("admin", "manager")
+    needs_approval = (not is_manager) or payload.require_approval
+    adj_num = next_sequence_code(db, StockAdjustment, "adjustment_number", "ADJ")
+
+    adj = StockAdjustment(
+        adjustment_number=adj_num,
+        product_id=prod.id,
+        warehouse_id=wh.id,
+        bin_id=payload.bin_id,
+        expected_qty=expected_qty,
+        counted_qty=counted_qty,
+        quantity_change=qty_change,
+        reason=payload.reason,
+        notes=payload.notes.strip(),
+        status="pending" if needs_approval else "approved",
+        requested_by_user_id=current_user.id,
+        reviewed_by_user_id=None if needs_approval else current_user.id,
+        review_notes="" if needs_approval else "Approved directly on submission",
+        reviewed_at=None if needs_approval else datetime.now(timezone.utc),
+    )
+    db.add(adj)
+    db.flush()
+
+    if needs_approval:
+        log_audit(
+            db,
+            user=current_user,
+            action="STOCK_ADJUST_REQUEST",
+            entity_type="stock_adjustment",
+            entity_id=adj.id,
+            summary=(
+                f"Requested count adjustment {adj_num} for {prod.sku} in {wh.code}: "
+                f"{expected_qty} -> {counted_qty} ({qty_change:+d}, reason={payload.reason})"
+            ),
+        )
+        db.commit()
+        return {
+            "adjustment_id": adj.id,
+            "adjustment_number": adj.adjustment_number,
+            "status": "pending",
+            "product_id": prod.id,
+            "warehouse_id": wh.id,
+            "expected_qty": expected_qty,
+            "counted_qty": counted_qty,
+            "quantity_change": qty_change,
+            "quantity_on_hand": expected_qty,
+            "message": "Submitted for manager approval before stock updates.",
+        }
 
     try:
         stock = record_stock_movement(
@@ -462,10 +618,12 @@ def adjust_stock(
             product_id=prod.id,
             warehouse_id=wh.id,
             bin_id=payload.bin_id,
-            quantity_change=payload.quantity_change,
+            quantity_change=qty_change,
             unit_cost=prod.cost_price,
-            reference_type="manual_adjustment",
-            notes=payload.notes or "Manual cycle count / stock adjustment",
+            reference_type="stock_adjustment",
+            reference_id=adj.id,
+            reason=payload.reason,
+            notes=payload.notes.strip() or f"Count adjustment {adj_num} ({payload.reason.replace('_', ' ')})",
             user=current_user,
             mark_counted=True,
         )
@@ -484,15 +642,304 @@ def adjust_stock(
         action="STOCK_ADJUST",
         entity_type="warehouse_stock",
         entity_id=f"{wh.code}:{prod.sku}",
-        summary=f"Adjusted {prod.sku} in {wh.code} by {payload.quantity_change:+d} (new balance: {stock.quantity_on_hand})",
+        summary=(
+            f"Adjusted {prod.sku} in {wh.code} by {qty_change:+d} "
+            f"(new balance: {stock.quantity_on_hand}, reason={payload.reason})"
+        ),
+    )
+    db.commit()
+    return {
+        "adjustment_id": adj.id,
+        "adjustment_number": adj.adjustment_number,
+        "status": "approved",
+        "product_id": prod.id,
+        "warehouse_id": wh.id,
+        "expected_qty": expected_qty,
+        "counted_qty": counted_qty,
+        "quantity_change": qty_change,
+        "quantity_on_hand": stock.quantity_on_hand,
+        "quantity_reserved": stock.quantity_reserved,
+        "message": "Stock count adjustment approved and applied.",
+    }
+
+
+@router.post("/inventory/adjustments/{adj_id}/review", response_model=StockAdjustmentOut)
+def review_stock_adjustment(
+    adj_id: int,
+    payload: StockAdjustmentReviewRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("admin", "manager")),
+):
+    adj = db.scalar(
+        select(StockAdjustment)
+        .options(
+            joinedload(StockAdjustment.product),
+            joinedload(StockAdjustment.warehouse),
+            joinedload(StockAdjustment.requested_by),
+            joinedload(StockAdjustment.reviewed_by),
+        )
+        .where(StockAdjustment.id == adj_id)
+    )
+    if adj is None:
+        raise HTTPException(status_code=404, detail="Adjustment request not found")
+    if adj.status != "pending":
+        raise HTTPException(status_code=400, detail=f"Adjustment request is already {adj.status}")
+
+    now = datetime.now(timezone.utc)
+    if payload.decision == "reject":
+        adj.status = "rejected"
+        adj.reviewed_by_user_id = current_user.id
+        adj.review_notes = payload.review_notes.strip()
+        adj.reviewed_at = now
+        log_audit(
+            db,
+            user=current_user,
+            action="STOCK_ADJUST_REJECT",
+            entity_type="stock_adjustment",
+            entity_id=adj.id,
+            summary=f"Rejected adjustment {adj.adjustment_number} for {adj.product.sku}",
+        )
+        db.commit()
+        db.refresh(adj)
+        return _serialize_adjustment(adj)
+
+    # Approve and apply the difference atomically
+    stock = db.scalar(
+        select(WarehouseStock).where(
+            WarehouseStock.warehouse_id == adj.warehouse_id,
+            WarehouseStock.product_id == adj.product_id,
+        )
+    )
+    current_on_hand = stock.quantity_on_hand if stock else 0
+    delta = adj.counted_qty - current_on_hand
+    if delta == 0:
+        adj.status = "approved"
+        adj.reviewed_by_user_id = current_user.id
+        adj.review_notes = payload.review_notes.strip() or "No change needed; stock already matched count"
+        adj.reviewed_at = now
+        db.commit()
+        db.refresh(adj)
+        return _serialize_adjustment(adj)
+
+    try:
+        updated_stock = record_stock_movement(
+            db,
+            movement_type="adjustment",
+            product_id=adj.product_id,
+            warehouse_id=adj.warehouse_id,
+            bin_id=adj.bin_id,
+            quantity_change=delta,
+            unit_cost=adj.product.cost_price if adj.product else Decimal("0.00"),
+            reference_type="stock_adjustment",
+            reference_id=adj.id,
+            reason=adj.reason,
+            notes=adj.notes or f"Approved count {adj.adjustment_number} ({adj.reason.replace('_', ' ')})",
+            user=current_user,
+            mark_counted=True,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if updated_stock.quantity_on_hand < updated_stock.quantity_reserved:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot reduce on-hand below reserved quantity ({updated_stock.quantity_reserved})",
+        )
+
+    adj.status = "approved"
+    adj.quantity_change = delta
+    adj.reviewed_by_user_id = current_user.id
+    adj.review_notes = payload.review_notes.strip()
+    adj.reviewed_at = now
+    log_audit(
+        db,
+        user=current_user,
+        action="STOCK_ADJUST_APPROVE",
+        entity_type="stock_adjustment",
+        entity_id=adj.id,
+        summary=(
+            f"Approved adjustment {adj.adjustment_number} for {adj.product.sku} in "
+            f"{adj.warehouse.code}: {current_on_hand} -> {updated_stock.quantity_on_hand} ({delta:+d})"
+        ),
+    )
+    db.commit()
+    db.refresh(adj)
+    return _serialize_adjustment(adj)
+
+
+@router.post("/inventory/stock-out", status_code=status.HTTP_200_OK)
+def record_stock_out(
+    payload: StockOutRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    prod = db.get(Product, payload.product_id)
+    wh = db.get(Warehouse, payload.warehouse_id)
+    if prod is None or wh is None:
+        raise HTTPException(status_code=404, detail="Product or warehouse not found")
+
+    stock = db.scalar(
+        select(WarehouseStock).where(
+            WarehouseStock.warehouse_id == wh.id,
+            WarehouseStock.product_id == prod.id,
+        )
+    )
+    avail = (stock.quantity_on_hand - stock.quantity_reserved) if stock else 0
+    if avail < payload.quantity:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Insufficient available stock for {prod.sku} in {wh.code} (available={avail}, requested={payload.quantity})",
+        )
+
+    movement_type = "internal_use" if payload.movement_type == "internal_use" else "dispatch"
+    if payload.movement_type == "damaged":
+        movement_type = "adjustment"
+
+    updated_stock = record_stock_movement(
+        db,
+        movement_type=movement_type,
+        product_id=prod.id,
+        warehouse_id=wh.id,
+        quantity_change=-payload.quantity,
+        damaged_quantity=payload.quantity if payload.movement_type == "damaged" else 0,
+        unit_cost=prod.cost_price,
+        reference_type=payload.movement_type,
+        reason=payload.reason or payload.movement_type,
+        notes=payload.notes.strip() or f"{payload.movement_type.replace('_', ' ').title()} ({payload.quantity} units)",
+        user=current_user,
+    )
+    log_audit(
+        db,
+        user=current_user,
+        action="STOCK_OUT",
+        entity_type="warehouse_stock",
+        entity_id=f"{wh.code}:{prod.sku}",
+        summary=f"Recorded {payload.movement_type} of {payload.quantity} units for {prod.sku} from {wh.code}",
     )
     db.commit()
     return {
         "product_id": prod.id,
         "warehouse_id": wh.id,
-        "quantity_on_hand": stock.quantity_on_hand,
-        "quantity_reserved": stock.quantity_reserved,
+        "quantity_on_hand": updated_stock.quantity_on_hand,
+        "quantity_reserved": updated_stock.quantity_reserved,
     }
+
+
+@router.get("/inventory/returns", response_model=list[StockReturnOut])
+def list_stock_returns(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    rows = list(
+        db.scalars(
+            select(StockReturn)
+            .options(
+                joinedload(StockReturn.sales_order),
+                joinedload(StockReturn.product),
+                joinedload(StockReturn.warehouse),
+                joinedload(StockReturn.created_by),
+            )
+            .order_by(StockReturn.created_at.desc(), StockReturn.id.desc())
+        )
+    )
+    return [_serialize_return(r) for r in rows]
+
+
+@router.post("/inventory/returns", response_model=StockReturnOut, status_code=status.HTTP_201_CREATED)
+def record_stock_return(
+    payload: StockReturnCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if payload.quantity_resellable == 0 and payload.quantity_damaged == 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Enter at least 1 resellable or damaged returned unit",
+        )
+    prod = db.get(Product, payload.product_id)
+    wh = db.get(Warehouse, payload.warehouse_id)
+    if prod is None or wh is None:
+        raise HTTPException(status_code=404, detail="Product or warehouse not found")
+    so = db.get(SalesOrder, payload.sales_order_id) if payload.sales_order_id else None
+    if payload.sales_order_id and so is None:
+        raise HTTPException(status_code=404, detail="Sales order not found")
+
+    ret_num = next_sequence_code(db, StockReturn, "return_number", "RET")
+    ret = StockReturn(
+        return_number=ret_num,
+        sales_order_id=so.id if so else None,
+        product_id=prod.id,
+        warehouse_id=wh.id,
+        quantity_resellable=payload.quantity_resellable,
+        quantity_damaged=payload.quantity_damaged,
+        reason=payload.reason.strip() or "customer_return",
+        notes=payload.notes.strip(),
+        created_by_user_id=current_user.id,
+    )
+    db.add(ret)
+    db.flush()
+
+    so_label = f" ({so.order_number})" if so else ""
+    if payload.quantity_resellable > 0:
+        record_stock_movement(
+            db,
+            movement_type="return",
+            product_id=prod.id,
+            warehouse_id=wh.id,
+            quantity_change=payload.quantity_resellable,
+            unit_cost=prod.cost_price,
+            reference_type="stock_return",
+            reference_id=ret.id,
+            reason="customer_return_resell",
+            notes=payload.notes.strip() or f"Return {ret_num}{so_label} — good to resell",
+            user=current_user,
+        )
+
+    if payload.quantity_damaged > 0:
+        stock = db.scalar(
+            select(WarehouseStock).where(
+                WarehouseStock.warehouse_id == wh.id,
+                WarehouseStock.product_id == prod.id,
+            )
+        )
+        balance_now = stock.quantity_on_hand if stock else 0
+        db.add(
+            StockMovement(
+                movement_type="return_discard",
+                product_id=prod.id,
+                warehouse_id=wh.id,
+                reference_type="stock_return",
+                reference_id=ret.id,
+                quantity_change=0,
+                damaged_quantity=payload.quantity_damaged,
+                balance_after=balance_now,
+                unit_cost=prod.cost_price,
+                reason="customer_return_damaged",
+                notes=payload.notes.strip() or f"Return {ret_num}{so_label} — damaged / discarded (not restocked)",
+                created_by_user_id=current_user.id,
+            )
+        )
+
+    log_audit(
+        db,
+        user=current_user,
+        action="STOCK_RETURN",
+        entity_type="stock_return",
+        entity_id=ret.id,
+        summary=(
+            f"Recorded return {ret_num} for {prod.sku} in {wh.code}: "
+            f"{payload.quantity_resellable} resellable, {payload.quantity_damaged} damaged/discarded"
+        ),
+    )
+    db.commit()
+    ret = db.scalar(
+        select(StockReturn)
+        .options(
+            joinedload(StockReturn.sales_order),
+            joinedload(StockReturn.product),
+            joinedload(StockReturn.warehouse),
+            joinedload(StockReturn.created_by),
+        )
+        .where(StockReturn.id == ret.id)
+    )
+    return _serialize_return(ret)
 
 
 @router.get("/stock-movements", response_model=list[StockMovementOut])
@@ -531,8 +978,10 @@ def list_stock_movements(
             reference_type=r.reference_type,
             reference_id=r.reference_id,
             quantity_change=r.quantity_change,
+            damaged_quantity=r.damaged_quantity,
             balance_after=r.balance_after,
             unit_cost=r.unit_cost,
+            reason=r.reason,
             notes=r.notes,
             username=r.created_by.username if r.created_by else "system",
             created_at=r.created_at,

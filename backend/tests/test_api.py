@@ -365,3 +365,156 @@ def test_clean_initial_company_setup():
         assert status_after["counts"]["skus"] == 1
         assert status_after["counts"]["warehouses"] == 1
     app.dependency_overrides.clear()
+
+
+def _password_login(client: TestClient, username: str, password: str) -> dict[str, str]:
+    resp = client.post("/api/auth/login", json={"username": username, "password": password})
+    assert resp.status_code == 200, resp.text
+    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+
+
+def test_five_stage_core_workflow(client: TestClient):
+    mgr_headers = _password_login(client, "manager", "manager123")
+    staff_headers = _password_login(client, "staff", "staff123")
+
+    # 1. Catalog: photo URL + traffic-light stock_status
+    prod_resp = client.post(
+        "/api/products",
+        headers=mgr_headers,
+        json={
+            "sku": "COOK-OIL-5L",
+            "barcode": "6001234567890",
+            "name": "Cooking Oil 5L",
+            "unit_of_measure": "bottle",
+            "cost_price": 8.0,
+            "wholesale_price": 11.5,
+            "reorder_level": 10,
+            "image_url": "https://example.com/oil.jpg",
+            "initial_warehouse_id": 1,
+            "initial_quantity": 20,
+        },
+    )
+    assert prod_resp.status_code == 201, prod_resp.text
+    prod = prod_resp.json()
+    assert prod["image_url"] == "https://example.com/oil.jpg"
+    assert prod["stock_status"] == "in_stock"
+
+    # 2. Stock In: PO receive with partial good + damaged items
+    po_resp = client.post(
+        "/api/purchase-orders",
+        headers=mgr_headers,
+        json={
+            "supplier_id": 1,
+            "warehouse_id": 1,
+            "items": [{"product_id": prod["id"], "quantity_ordered": 10, "unit_cost": 8.0}],
+        },
+    )
+    assert po_resp.status_code == 201, po_resp.text
+    po = po_resp.json()
+    po_item_id = po["items"][0]["id"]
+
+    recv_resp = client.post(
+        f"/api/purchase-orders/{po['id']}/receive",
+        headers=mgr_headers,
+        json={
+            "items": [{"item_id": po_item_id, "quantity_to_receive": 7, "quantity_damaged": 3}],
+            "notes": "3 bottles leaked during transport",
+        },
+    )
+    assert recv_resp.status_code == 200, recv_resp.text
+    recv_po = recv_resp.json()
+    assert recv_po["status"] == "received"
+    assert recv_po["delivery_condition"] == "damaged"
+    assert recv_po["items"][0]["quantity_received"] == 7
+    assert recv_po["items"][0]["quantity_damaged"] == 3
+
+    # Only 7 good units should have been added to shelf stock (20 + 7 = 27)
+    after_recv = next(p for p in client.get("/api/products", headers=mgr_headers).json() if p["id"] == prod["id"])
+    assert after_recv["total_on_hand"] == 27
+
+    # 3. Stock Out: Internal use + Returns split (good to resell vs damaged/discard)
+    out_resp = client.post(
+        "/api/inventory/stock-out",
+        headers=staff_headers,
+        json={
+            "product_id": prod["id"],
+            "warehouse_id": 1,
+            "quantity": 2,
+            "movement_type": "internal_use",
+            "notes": "Kitchen tasting sample",
+        },
+    )
+    assert out_resp.status_code == 200, out_resp.text
+    assert out_resp.json()["quantity_on_hand"] == 25
+
+    ret_resp = client.post(
+        "/api/inventory/returns",
+        headers=staff_headers,
+        json={
+            "product_id": prod["id"],
+            "warehouse_id": 1,
+            "quantity_resellable": 2,
+            "quantity_damaged": 1,
+            "notes": "1 cap broken, 2 sealed",
+        },
+    )
+    assert ret_resp.status_code == 201, ret_resp.text
+    assert ret_resp.json()["quantity_resellable"] == 2
+    assert ret_resp.json()["quantity_damaged"] == 1
+
+    # Shelf stock increases ONLY by the 2 resellable units (25 + 2 = 27)
+    after_ret = next(p for p in client.get("/api/products", headers=mgr_headers).json() if p["id"] == prod["id"])
+    assert after_ret["total_on_hand"] == 27
+
+    # 4. Adjust & Count: Staff count stays pending until manager approves
+    staff_adj = client.post(
+        "/api/inventory/adjust",
+        headers=staff_headers,
+        json={
+            "product_id": prod["id"],
+            "warehouse_id": 1,
+            "counted_qty": 24,
+            "reason": "damaged",
+            "notes": "Found 3 leaking bottles on back shelf",
+        },
+    )
+    assert staff_adj.status_code == 200, staff_adj.text
+    adj_data = staff_adj.json()
+    assert adj_data["status"] == "pending"
+
+    # Shelf stock must NOT change before manager approval
+    before_approve = next(p for p in client.get("/api/products", headers=mgr_headers).json() if p["id"] == prod["id"])
+    assert before_approve["total_on_hand"] == 27
+
+    approve_resp = client.post(
+        f"/api/inventory/adjustments/{adj_data['adjustment_id']}/review",
+        headers=mgr_headers,
+        json={"decision": "approve", "review_notes": "Confirmed visually"},
+    )
+    assert approve_resp.status_code == 200, approve_resp.text
+    assert approve_resp.json()["status"] == "approved"
+
+    after_approve = next(p for p in client.get("/api/products", headers=mgr_headers).json() if p["id"] == prod["id"])
+    assert after_approve["total_on_hand"] == 24
+
+    # 5. Reports & Alerts: Dashboard includes top sellers, slow movers, status counts & damaged count
+    dash = client.get("/api/dashboard", headers=mgr_headers).json()
+    assert "top_selling_products" in dash
+    assert "slow_moving_products" in dash
+    assert "pending_adjustments" in dash
+    assert dash["kpis"]["damaged_units_logged"] >= 4  # 3 damaged PO + 1 damaged return
+    assert "out_of_stock_count" in dash["kpis"]
+    assert "in_stock_count" in dash["kpis"]
+
+    # Staff cannot approve their own adjustment
+    staff_adj2 = client.post(
+        "/api/inventory/adjust",
+        headers=staff_headers,
+        json={"product_id": prod["id"], "warehouse_id": 1, "counted_qty": 22, "reason": "counting_error"},
+    ).json()
+    forbidden = client.post(
+        f"/api/inventory/adjustments/{staff_adj2['adjustment_id']}/review",
+        headers=staff_headers,
+        json={"decision": "approve"},
+    )
+    assert forbidden.status_code == 403

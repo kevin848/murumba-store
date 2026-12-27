@@ -1,13 +1,51 @@
 import { useState } from 'react'
-import { Download, Edit3, Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
-import { apiRequest, downloadCsv, formatMoney } from '../api'
+import { Check, ClipboardCheck, Download, Edit3, Image as ImageIcon, Plus, RotateCcw, Trash2, Upload, X } from 'lucide-react'
+import { apiRequest, downloadCsv, formatMoney, reasonLabel, statusTone, stockStatusLabel } from '../api'
 import { Badge, Modal } from '../components/UI'
-import type { Category, Product, UserRole, Warehouse } from '../types'
+import type { AdjustmentReason, Category, Product, StockAdjustment, StockReturn, UserRole, Warehouse } from '../types'
+
+const REASON_OPTIONS: Array<{ value: AdjustmentReason; label: string }> = [
+  { value: 'counting_error', label: 'Counting error' },
+  { value: 'damaged', label: 'Damaged' },
+  { value: 'expired', label: 'Expired' },
+  { value: 'theft', label: 'Theft / Missing' },
+  { value: 'found_stock', label: 'Found extra stock' },
+  { value: 'spoiled', label: 'Spoiled' },
+  { value: 'other', label: 'Other' },
+]
+
+function resizeImageToDataUrl(file: File, maxSize = 320): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error('Could not read image file'))
+    reader.onload = () => {
+      const img = new Image()
+      img.onerror = () => reject(new Error('Invalid image file'))
+      img.onload = () => {
+        const scale = Math.min(1, maxSize / Math.max(img.width, img.height))
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.max(1, Math.round(img.width * scale))
+        canvas.height = Math.max(1, Math.round(img.height * scale))
+        const ctx = canvas.getContext('2d')
+        if (!ctx) {
+          resolve(String(reader.result))
+          return
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+        resolve(canvas.toDataURL('image/jpeg', 0.82))
+      }
+      img.src = String(reader.result)
+    }
+    reader.readAsDataURL(file)
+  })
+}
 
 export function InventoryPage({
   products,
   categories,
   warehouses,
+  adjustments,
+  stockReturns,
   currency,
   role,
   onReload,
@@ -15,15 +53,19 @@ export function InventoryPage({
   products: Product[]
   categories: Category[]
   warehouses: Warehouse[]
+  adjustments: StockAdjustment[]
+  stockReturns: StockReturn[]
   currency: string
   role: UserRole
   onReload: () => Promise<void>
 }) {
   const canEditCatalog = role === 'admin' || role === 'manager'
+  const [subTab, setSubTab] = useState<'catalog' | 'counts' | 'returns'>('catalog')
   const [search, setSearch] = useState('')
   const [catFilter, setCatFilter] = useState<string>('')
-  const [lowOnly, setLowOnly] = useState(false)
+  const [statusFilter, setStatusFilter] = useState<string>('')
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
 
   // Product modal
   const [prodModalOpen, setProdModalOpen] = useState(false)
@@ -31,9 +73,10 @@ export function InventoryPage({
   const [sku, setSku] = useState('')
   const [barcode, setBarcode] = useState('')
   const [name, setName] = useState('')
+  const [imageUrl, setImageUrl] = useState('')
   const [description, setDescription] = useState('')
   const [categoryId, setCategoryId] = useState<string>('')
-  const [uom, setUom] = useState('case')
+  const [uom, setUom] = useState('piece')
   const [unitsPerCase, setUnitsPerCase] = useState('1')
   const [costPrice, setCostPrice] = useState('0')
   const [wholesalePrice, setWholesalePrice] = useState('0')
@@ -50,14 +93,26 @@ export function InventoryPage({
   const [catName, setCatName] = useState('')
   const [catDesc, setCatDesc] = useState('')
 
-  // Stock adjustment modal
+  // Physical Count / Adjust modal
   const [adjustProd, setAdjustProd] = useState<Product | null>(null)
   const [adjWhId, setAdjWhId] = useState<string>('')
-  const [adjBinId, setAdjBinId] = useState<string>('')
-  const [adjType, setAdjType] = useState<'adjustment' | 'receive' | 'return'>('adjustment')
-  const [adjDelta, setAdjDelta] = useState('0')
+  const [adjCountedQty, setAdjCountedQty] = useState('0')
+  const [adjReason, setAdjReason] = useState<AdjustmentReason>('counting_error')
   const [adjNotes, setAdjNotes] = useState('')
   const [saving, setSaving] = useState(false)
+
+  // Review adjustment modal
+  const [reviewAdj, setReviewAdj] = useState<StockAdjustment | null>(null)
+  const [reviewNotes, setReviewNotes] = useState('')
+
+  const pendingAdjustments = adjustments.filter((a) => a.status === 'pending')
+
+  const getProductStockStatus = (p: Product): 'in_stock' | 'low_stock' | 'out_of_stock' => {
+    if (p.stock_status) return p.stock_status
+    if (p.total_available <= 0) return 'out_of_stock'
+    if (p.total_available <= p.reorder_level) return 'low_stock'
+    return 'in_stock'
+  }
 
   const filtered = products.filter((p) => {
     const q = search.trim().toLowerCase()
@@ -65,7 +120,7 @@ export function InventoryPage({
       return false
     }
     if (catFilter && String(p.category_id) !== catFilter) return false
-    if (lowOnly && !p.low_stock) return false
+    if (statusFilter && getProductStockStatus(p) !== statusFilter) return false
     return true
   })
 
@@ -74,9 +129,10 @@ export function InventoryPage({
     setSku('')
     setBarcode('')
     setName('')
+    setImageUrl('')
     setDescription('')
     setCategoryId(categories[0] ? String(categories[0].id) : '')
-    setUom('case')
+    setUom('piece')
     setUnitsPerCase('1')
     setCostPrice('0')
     setWholesalePrice('0')
@@ -87,6 +143,7 @@ export function InventoryPage({
     setInitBinId('')
     setInitQty('0')
     setError('')
+    setNotice('')
     setProdModalOpen(true)
   }
 
@@ -95,6 +152,7 @@ export function InventoryPage({
     setSku(p.sku)
     setBarcode(p.barcode)
     setName(p.name)
+    setImageUrl(p.image_url || '')
     setDescription(p.description)
     setCategoryId(p.category_id ? String(p.category_id) : '')
     setUom(p.unit_of_measure)
@@ -105,12 +163,25 @@ export function InventoryPage({
     setReorderLevel(String(p.reorder_level))
     setReorderQty(String(p.reorder_quantity))
     setError('')
+    setNotice('')
     setProdModalOpen(true)
+  }
+
+  const handlePhotoUpload = async (file: File | undefined) => {
+    if (!file) return
+    setError('')
+    try {
+      const dataUrl = await resizeImageToDataUrl(file, 320)
+      setImageUrl(dataUrl)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to process image')
+    }
   }
 
   const handleSaveProduct = async () => {
     setSaving(true)
     setError('')
+    setNotice('')
     try {
       if (editingProd) {
         await apiRequest(`/api/products/${editingProd.id}`, {
@@ -118,6 +189,7 @@ export function InventoryPage({
           body: JSON.stringify({
             barcode,
             name,
+            image_url: imageUrl,
             description,
             category_id: categoryId ? Number(categoryId) : null,
             unit_of_measure: uom,
@@ -136,6 +208,7 @@ export function InventoryPage({
             sku: sku.trim() || undefined,
             barcode,
             name,
+            image_url: imageUrl,
             description,
             category_id: categoryId ? Number(categoryId) : null,
             unit_of_measure: uom,
@@ -152,6 +225,7 @@ export function InventoryPage({
         })
       }
       setProdModalOpen(false)
+      setNotice(editingProd ? 'Product updated.' : 'Product added to catalog.')
       await onReload()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save product')
@@ -166,7 +240,7 @@ export function InventoryPage({
       await apiRequest(`/api/products/${p.id}`, { method: 'DELETE' })
       await onReload()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete SKU')
+      setError(err instanceof Error ? err.message : 'Failed to delete product')
     }
   }
 
@@ -190,36 +264,86 @@ export function InventoryPage({
     }
   }
 
+  const getExpectedQty = (p: Product | null, whId: string) => {
+    if (!p || !whId) return 0
+    const row = p.warehouse_breakdown.find((w) => String(w.warehouse_id) === whId)
+    return row ? row.quantity_on_hand : 0
+  }
+
   const openAdjust = (p: Product) => {
+    const defaultWh = p.warehouse_breakdown[0]
+      ? String(p.warehouse_breakdown[0].warehouse_id)
+      : (warehouses[0] ? String(warehouses[0].id) : '')
+    const expected = getExpectedQty(p, defaultWh)
     setAdjustProd(p)
-    setAdjWhId(warehouses[0] ? String(warehouses[0].id) : '')
-    setAdjBinId('')
-    setAdjType('adjustment')
-    setAdjDelta('0')
+    setAdjWhId(defaultWh)
+    setAdjCountedQty(String(expected))
+    setAdjReason('counting_error')
     setAdjNotes('')
     setError('')
+    setNotice('')
   }
+
+  const handleWhChangeForCount = (whId: string) => {
+    setAdjWhId(whId)
+    setAdjCountedQty(String(getExpectedQty(adjustProd, whId)))
+  }
+
+  const expectedCount = getExpectedQty(adjustProd, adjWhId)
+  const countedNum = Number(adjCountedQty)
+  const countDelta = Number.isFinite(countedNum) ? countedNum - expectedCount : 0
 
   const handleAdjust = async () => {
     if (!adjustProd) return
     setSaving(true)
     setError('')
+    setNotice('')
     try {
-      await apiRequest('/api/inventory/adjust', {
+      const res = await apiRequest<{ status: string; message?: string }>('/api/inventory/adjust', {
         method: 'POST',
         body: JSON.stringify({
           product_id: adjustProd.id,
           warehouse_id: Number(adjWhId),
-          bin_id: adjBinId ? Number(adjBinId) : null,
-          movement_type: adjType,
-          quantity_change: Number(adjDelta),
+          counted_qty: Number(adjCountedQty),
+          reason: adjReason,
           notes: adjNotes,
         }),
       })
       setAdjustProd(null)
+      setNotice(
+        res.message ||
+          (res.status === 'pending'
+            ? 'Count submitted for manager approval.'
+            : 'Stock count applied.'),
+      )
       await onReload()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Adjustment failed')
+      setError(err instanceof Error ? err.message : 'Count adjustment failed')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleReviewAdjustment = async (decision: 'approve' | 'reject') => {
+    if (!reviewAdj) return
+    setSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      await apiRequest(`/api/inventory/adjustments/${reviewAdj.id}/review`, {
+        method: 'POST',
+        body: JSON.stringify({ decision, review_notes: reviewNotes }),
+      })
+      setNotice(
+        decision === 'approve'
+          ? `Approved ${reviewAdj.adjustment_number} and updated stock.`
+          : `Rejected ${reviewAdj.adjustment_number}. Stock was not changed.`,
+      )
+      setReviewAdj(null)
+      setReviewNotes('')
+      await onReload()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Review failed')
     } finally {
       setSaving(false)
     }
@@ -227,8 +351,8 @@ export function InventoryPage({
 
   const exportCsv = () => {
     downloadCsv(
-      'murumba-inventory.csv',
-      ['SKU', 'Barcode', 'Name', 'Category', 'UOM', 'On Hand', 'Reserved', 'Available', 'Reorder Level', 'Cost', 'Wholesale'],
+      'murumba-catalog.csv',
+      ['SKU', 'Barcode', 'Name', 'Category', 'Unit', 'On Hand', 'Reserved', 'Available', 'Status', 'Reorder Level', 'Cost', 'Selling Price'],
       filtered.map((p) => [
         p.sku,
         p.barcode,
@@ -238,6 +362,7 @@ export function InventoryPage({
         p.total_on_hand,
         p.total_reserved,
         p.total_available,
+        stockStatusLabel(getProductStockStatus(p)),
         p.reorder_level,
         p.cost_price,
         p.wholesale_price,
@@ -248,158 +373,442 @@ export function InventoryPage({
   return (
     <div>
       {error && <div className="alert-error">{error}</div>}
+      {notice && (
+        <div
+          className="card"
+          style={{
+            marginBottom: 14,
+            padding: '10px 14px',
+            borderLeft: '4px solid var(--success)',
+            background: 'var(--success-soft)',
+            color: '#065f46',
+            fontSize: 13,
+          }}
+        >
+          {notice}
+        </div>
+      )}
+
       <div className="toolbar">
-        <div className="toolbar-left">
-          <input
-            className="input"
-            style={{ width: 250 }}
-            placeholder="Search SKU, product name, barcode..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <select className="select" style={{ width: 190 }} value={catFilter} onChange={(e) => setCatFilter(e.target.value)}>
-            <option value="">All Categories</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </select>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
-            <input type="checkbox" checked={lowOnly} onChange={(e) => setLowOnly(e.target.checked)} />
-            Low Stock Only
-          </label>
-        </div>
-
-        <div className="toolbar-left">
-          <button type="button" className="btn btn-secondary" onClick={exportCsv}>
-            <Download size={15} /> Export CSV
+        <div className="tabs">
+          <button type="button" className={`tab-btn ${subTab === 'catalog' ? 'active' : ''}`} onClick={() => setSubTab('catalog')}>
+            Catalog ({products.length})
           </button>
-          {canEditCatalog && (
-            <>
-              <button type="button" className="btn btn-secondary" onClick={() => setCatModalOpen(true)}>
-                <Plus size={15} /> Category
-              </button>
-              <button type="button" className="btn btn-primary" onClick={openCreateProduct}>
-                <Plus size={15} /> New SKU
-              </button>
-            </>
-          )}
+          <button type="button" className={`tab-btn ${subTab === 'counts' ? 'active' : ''}`} onClick={() => setSubTab('counts')}>
+            Counts &amp; Approvals ({pendingAdjustments.length > 0 ? `${pendingAdjustments.length} pending` : adjustments.length})
+          </button>
+          <button type="button" className={`tab-btn ${subTab === 'returns' ? 'active' : ''}`} onClick={() => setSubTab('returns')}>
+            Returns Log ({stockReturns.length})
+          </button>
         </div>
+
+        {subTab === 'catalog' && (
+          <div className="toolbar-left">
+            <button type="button" className="btn btn-secondary" onClick={exportCsv}>
+              <Download size={15} /> Export CSV
+            </button>
+            {canEditCatalog && (
+              <>
+                <button type="button" className="btn btn-secondary" onClick={() => setCatModalOpen(true)}>
+                  <Plus size={15} /> Category
+                </button>
+                <button type="button" className="btn btn-primary" onClick={openCreateProduct}>
+                  <Plus size={15} /> Add Item
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
-      <div className="card">
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>SKU</th>
-                <th>Product &amp; Pack</th>
-                <th>Category</th>
-                <th>Warehouse Breakdown</th>
-                <th className="text-right">Available / On Hand</th>
-                <th className="text-right">Cost</th>
-                <th className="text-right">Wholesale</th>
-                <th>Status</th>
-                <th className="text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((p) => (
-                <tr key={p.id}>
-                  <td className="mono">{p.sku}</td>
-                  <td>
-                    <div style={{ fontWeight: 600 }}>{p.name}</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                      {p.unit_of_measure} ({p.units_per_case}/pack) · Reorder ≤ {p.reorder_level}
-                    </div>
-                  </td>
-                  <td>{p.category_name || '—'}</td>
-                  <td>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                      {p.warehouse_breakdown.length === 0 ? (
-                        <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>No stock</span>
-                      ) : (
-                        p.warehouse_breakdown.map((w) => (
-                          <span key={w.warehouse_id} className="badge badge-neutral">
-                            {w.warehouse_code}: {w.quantity_on_hand}
-                          </span>
-                        ))
-                      )}
-                    </div>
-                  </td>
-                  <td className="text-right">
-                    <strong>{p.total_available}</strong>{' '}
-                    <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>/ {p.total_on_hand}</span>
-                    {p.total_reserved > 0 && (
-                      <div style={{ fontSize: 11, color: 'var(--warning)' }}>{p.total_reserved} reserved</div>
-                    )}
-                  </td>
-                  <td className="text-right">{formatMoney(p.cost_price, currency)}</td>
-                  <td className="text-right">{formatMoney(p.wholesale_price, currency)}</td>
-                  <td>
-                    {p.low_stock ? <Badge tone="danger">Low Stock</Badge> : <Badge tone="success">Healthy</Badge>}
-                  </td>
-                  <td className="text-right">
-                    <div style={{ display: 'inline-flex', gap: 6 }}>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        disabled={warehouses.length === 0}
-                        onClick={() => openAdjust(p)}
-                        title={warehouses.length === 0 ? 'Add a warehouse first' : 'Adjust Stock'}
-                      >
-                        <SlidersHorizontal size={13} /> Adjust
-                      </button>
-                      {canEditCatalog && (
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => openEditProduct(p)} title="Edit SKU">
-                          <Edit3 size={13} />
-                        </button>
-                      )}
-                      {role === 'admin' && (
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleDeleteProduct(p)} title="Delete SKU">
-                          <Trash2 size={13} />
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {filtered.length === 0 && (
+      {subTab === 'catalog' && (
+        <>
+          <div className="toolbar" style={{ marginTop: -4 }}>
+            <div className="toolbar-left">
+              <input
+                className="input"
+                style={{ width: 250 }}
+                placeholder="Search name, SKU, or barcode..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              <select className="select" style={{ width: 180 }} value={catFilter} onChange={(e) => setCatFilter(e.target.value)}>
+                <option value="">All Categories</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+              <select className="select" style={{ width: 160 }} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                <option value="">All Statuses</option>
+                <option value="in_stock">In Stock</option>
+                <option value="low_stock">Low Stock</option>
+                <option value="out_of_stock">Out of Stock</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th>Code / Barcode</th>
+                    <th>Category</th>
+                    <th>Locations</th>
+                    <th className="text-right">Available / On Shelf</th>
+                    <th className="text-right">Cost</th>
+                    <th className="text-right">Selling Price</th>
+                    <th>Status</th>
+                    <th className="text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map((p) => {
+                    const st = getProductStockStatus(p)
+                    return (
+                      <tr key={p.id}>
+                        <td>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            {p.image_url ? (
+                              <img
+                                src={p.image_url}
+                                alt={p.name}
+                                style={{
+                                  width: 40,
+                                  height: 40,
+                                  borderRadius: 8,
+                                  objectFit: 'cover',
+                                  border: '1px solid var(--border)',
+                                  flexShrink: 0,
+                                }}
+                              />
+                            ) : (
+                              <div
+                                style={{
+                                  width: 40,
+                                  height: 40,
+                                  borderRadius: 8,
+                                  background: 'var(--surface-muted)',
+                                  border: '1px solid var(--border)',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  color: 'var(--text-muted)',
+                                  flexShrink: 0,
+                                }}
+                              >
+                                <ImageIcon size={16} />
+                              </div>
+                            )}
+                            <div>
+                              <div style={{ fontWeight: 600 }}>{p.name}</div>
+                              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                                {p.unit_of_measure}{p.units_per_case > 1 ? ` (${p.units_per_case}/pack)` : ''} · Warn at ≤ {p.reorder_level}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <div className="mono" style={{ fontWeight: 600 }}>{p.sku}</div>
+                          {p.barcode && <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{p.barcode}</div>}
+                        </td>
+                        <td>{p.category_name || '—'}</td>
+                        <td>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                            {p.warehouse_breakdown.length === 0 ? (
+                              <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>No stock</span>
+                            ) : (
+                              p.warehouse_breakdown.map((w) => (
+                                <span key={w.warehouse_id} className="badge badge-neutral">
+                                  {w.warehouse_code}: {w.quantity_on_hand}
+                                </span>
+                              ))
+                            )}
+                          </div>
+                        </td>
+                        <td className="text-right">
+                          <strong>{p.total_available}</strong>{' '}
+                          <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>/ {p.total_on_hand}</span>
+                          {p.total_reserved > 0 && (
+                            <div style={{ fontSize: 11, color: 'var(--warning)' }}>{p.total_reserved} reserved</div>
+                          )}
+                        </td>
+                        <td className="text-right">{formatMoney(p.cost_price, currency)}</td>
+                        <td className="text-right">{formatMoney(p.wholesale_price, currency)}</td>
+                        <td>
+                          <Badge tone={statusTone(st)}>{stockStatusLabel(st)}</Badge>
+                        </td>
+                        <td className="text-right">
+                          <div style={{ display: 'inline-flex', gap: 6 }}>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              disabled={warehouses.length === 0}
+                              onClick={() => openAdjust(p)}
+                              title={warehouses.length === 0 ? 'Add a warehouse first' : 'Count or adjust stock'}
+                            >
+                              <ClipboardCheck size={13} /> Count
+                            </button>
+                            {canEditCatalog && (
+                              <button type="button" className="btn btn-secondary btn-sm" onClick={() => openEditProduct(p)} title="Edit item">
+                                <Edit3 size={13} />
+                              </button>
+                            )}
+                            {role === 'admin' && (
+                              <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleDeleteProduct(p)} title="Delete item">
+                                <Trash2 size={13} />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                  {filtered.length === 0 && (
+                    <tr>
+                      <td colSpan={9} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>
+                        No items match your filter. Add an item to start building your catalog.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+
+      {subTab === 'counts' && (
+        <div className="card">
+          <div className="card-header">
+            <div>
+              <h3 className="card-title">Physical Counts &amp; Adjustment Requests</h3>
+              <p style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                {canEditCatalog
+                  ? 'Review count differences submitted by staff. Stock only changes after approval.'
+                  : 'Track the count adjustments you submitted for manager review.'}
+              </p>
+            </div>
+          </div>
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
                 <tr>
-                  <td colSpan={9} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>
-                    No SKUs recorded yet. Create categories and add your first product SKU to begin tracking inventory.
-                  </td>
+                  <th>Ref</th>
+                  <th>Item</th>
+                  <th>Location</th>
+                  <th className="text-right">Expected</th>
+                  <th className="text-right">Counted</th>
+                  <th className="text-right">Diff</th>
+                  <th>Reason</th>
+                  <th>Status</th>
+                  <th>By</th>
+                  {canEditCatalog && <th className="text-right">Review</th>}
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {adjustments.map((a) => (
+                  <tr key={a.id}>
+                    <td className="mono" style={{ fontWeight: 600 }}>{a.adjustment_number}</td>
+                    <td>
+                      <div style={{ fontWeight: 600 }}>{a.product_name}</div>
+                      <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{a.product_sku}</div>
+                    </td>
+                    <td>{a.warehouse_name}</td>
+                    <td className="text-right">{a.expected_qty}</td>
+                    <td className="text-right"><strong>{a.counted_qty}</strong></td>
+                    <td className="text-right" style={{ fontWeight: 600, color: a.quantity_change >= 0 ? 'var(--success)' : 'var(--danger)' }}>
+                      {a.quantity_change >= 0 ? `+${a.quantity_change}` : a.quantity_change}
+                    </td>
+                    <td>
+                      <div>{reasonLabel(a.reason)}</div>
+                      {a.notes && <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{a.notes}</div>}
+                    </td>
+                    <td>
+                      <Badge tone={statusTone(a.status)}>{a.status}</Badge>
+                      {a.review_notes && (
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{a.review_notes}</div>
+                      )}
+                    </td>
+                    <td style={{ fontSize: 12.5 }}>
+                      <div>{a.requested_by_username || 'system'}</div>
+                      {a.reviewed_by_username && a.status !== 'pending' && (
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Reviewed: {a.reviewed_by_username}</div>
+                      )}
+                    </td>
+                    {canEditCatalog && (
+                      <td className="text-right">
+                        {a.status === 'pending' ? (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => {
+                              setReviewAdj(a)
+                              setReviewNotes('')
+                              setError('')
+                            }}
+                          >
+                            Review
+                          </button>
+                        ) : (
+                          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Done</span>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+                {adjustments.length === 0 && (
+                  <tr>
+                    <td colSpan={canEditCatalog ? 10 : 9} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>
+                      No physical counts or adjustments recorded yet. Click <strong>Count</strong> on any catalog item to start.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* Create/Edit SKU Modal */}
+      {subTab === 'returns' && (
+        <div className="card">
+          <div className="card-header">
+            <div>
+              <h3 className="card-title">
+                <RotateCcw size={15} style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />
+                Returns Log (Resell vs. Damaged)
+              </h3>
+              <p style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                Resellable items return to shelf stock. Damaged/discarded items are tracked separately without inflating stock.
+              </p>
+            </div>
+          </div>
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Return #</th>
+                  <th>Item</th>
+                  <th>Order</th>
+                  <th>Location</th>
+                  <th className="text-right">Good to Resell</th>
+                  <th className="text-right">Damaged / Discard</th>
+                  <th>Reason &amp; Notes</th>
+                  <th>Date</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stockReturns.map((r) => (
+                  <tr key={r.id}>
+                    <td className="mono" style={{ fontWeight: 600 }}>{r.return_number}</td>
+                    <td>
+                      <div style={{ fontWeight: 600 }}>{r.product_name}</div>
+                      <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{r.product_sku}</div>
+                    </td>
+                    <td className="mono">{r.sales_order_number || '—'}</td>
+                    <td>{r.warehouse_name}</td>
+                    <td className="text-right" style={{ color: 'var(--success)', fontWeight: 600 }}>
+                      {r.quantity_resellable > 0 ? `+${r.quantity_resellable}` : '0'}
+                    </td>
+                    <td className="text-right" style={{ color: r.quantity_damaged > 0 ? 'var(--danger)' : 'var(--text-muted)', fontWeight: 600 }}>
+                      {r.quantity_damaged}
+                    </td>
+                    <td>
+                      <div>{reasonLabel(r.reason)}</div>
+                      {r.notes && <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{r.notes}</div>}
+                    </td>
+                    <td style={{ fontSize: 12, color: 'var(--text-muted)' }}>{new Date(r.created_at).toLocaleDateString()}</td>
+                  </tr>
+                ))}
+                {stockReturns.length === 0 && (
+                  <tr>
+                    <td colSpan={8} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>
+                      No returns logged yet. Record customer returns from the <strong>Stock Out (Sales)</strong> page.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Create/Edit Item Modal */}
       <Modal
         open={prodModalOpen}
-        title={editingProd ? `Edit SKU: ${editingProd.sku}` : 'Create Wholesale SKU'}
+        title={editingProd ? `Edit Item: ${editingProd.sku}` : 'Add Item to Catalog'}
         onClose={() => setProdModalOpen(false)}
         footer={
           <>
             <button type="button" className="btn btn-secondary" onClick={() => setProdModalOpen(false)}>Cancel</button>
             <button type="button" className="btn btn-primary" disabled={saving || !name} onClick={handleSaveProduct}>
-              {saving ? 'Saving...' : 'Save Product'}
+              {saving ? 'Saving...' : 'Save Item'}
             </button>
           </>
         }
       >
         <div className="form-grid">
+          <div className="form-group full">
+            <label className="form-label">Product Photo (upload or paste URL)</label>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              {imageUrl ? (
+                <img
+                  src={imageUrl}
+                  alt="Preview"
+                  style={{ width: 52, height: 52, borderRadius: 8, objectFit: 'cover', border: '1px solid var(--border)' }}
+                />
+              ) : (
+                <div
+                  style={{
+                    width: 52,
+                    height: 52,
+                    borderRadius: 8,
+                    background: 'var(--surface-muted)',
+                    border: '1px dashed var(--border)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: 'var(--text-muted)',
+                  }}
+                >
+                  <ImageIcon size={20} />
+                </div>
+              )}
+              <input
+                className="input"
+                style={{ flex: 1, minWidth: 180 }}
+                value={imageUrl}
+                onChange={(e) => setImageUrl(e.target.value)}
+                placeholder="https://... or upload below"
+              />
+              <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
+                <Upload size={13} /> Upload
+                <input
+                  type="file"
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                  onChange={(e) => void handlePhotoUpload(e.target.files?.[0])}
+                />
+              </label>
+              {imageUrl && (
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setImageUrl('')} title="Remove photo">
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          </div>
+
           <div className="form-group">
             <label className="form-label">SKU Code</label>
-            <input className="input" value={sku} disabled={!!editingProd} onChange={(e) => setSku(e.target.value)} placeholder="Automatically generated if left blank" />
+            <input className="input" value={sku} disabled={!!editingProd} onChange={(e) => setSku(e.target.value)} placeholder="Auto-generated if left blank" />
           </div>
           <div className="form-group">
-            <label className="form-label">Barcode / UPC</label>
+            <label className="form-label">Barcode</label>
             <input className="input" value={barcode} onChange={(e) => setBarcode(e.target.value)} placeholder="Optional barcode" />
           </div>
           <div className="form-group full">
-            <label className="form-label">Product Name</label>
+            <label className="form-label">Item Name</label>
             <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <div className="form-group">
@@ -412,19 +821,19 @@ export function InventoryPage({
             </select>
           </div>
           <div className="form-group">
-            <label className="form-label">Unit of Measure</label>
-            <input className="input" value={uom} onChange={(e) => setUom(e.target.value)} placeholder="case, pallet, sack, unit" />
+            <label className="form-label">Unit</label>
+            <input className="input" value={uom} onChange={(e) => setUom(e.target.value)} placeholder="piece, box, kg, case" />
           </div>
           <div className="form-group">
-            <label className="form-label">Units per Case</label>
+            <label className="form-label">Units per Pack</label>
             <input className="input" type="number" min="1" value={unitsPerCase} onChange={(e) => setUnitsPerCase(e.target.value)} />
           </div>
           <div className="form-group">
-            <label className="form-label">Cost Price</label>
+            <label className="form-label">Cost Price (what you pay)</label>
             <input className="input" type="number" step="0.01" value={costPrice} onChange={(e) => setCostPrice(e.target.value)} />
           </div>
           <div className="form-group">
-            <label className="form-label">Wholesale Price</label>
+            <label className="form-label">Selling Price (wholesale)</label>
             <input className="input" type="number" step="0.01" value={wholesalePrice} onChange={(e) => setWholesalePrice(e.target.value)} />
           </div>
           <div className="form-group">
@@ -432,7 +841,7 @@ export function InventoryPage({
             <input className="input" type="number" step="0.01" value={retailPrice} onChange={(e) => setRetailPrice(e.target.value)} />
           </div>
           <div className="form-group">
-            <label className="form-label">Reorder Threshold</label>
+            <label className="form-label">Low-Stock Warning Level</label>
             <input className="input" type="number" value={reorderLevel} onChange={(e) => setReorderLevel(e.target.value)} />
           </div>
           <div className="form-group">
@@ -442,7 +851,7 @@ export function InventoryPage({
           {!editingProd && (
             <>
               <div className="form-group">
-                <label className="form-label">Opening Warehouse</label>
+                <label className="form-label">Starting Location</label>
                 <select className="select" value={initWarehouseId} onChange={(e) => setInitWarehouseId(e.target.value)}>
                   <option value="">None</option>
                   {warehouses.map((w) => (
@@ -451,7 +860,7 @@ export function InventoryPage({
                 </select>
               </div>
               <div className="form-group">
-                <label className="form-label">Opening Quantity</label>
+                <label className="form-label">Starting Quantity</label>
                 <input className="input" type="number" min="0" value={initQty} onChange={(e) => setInitQty(e.target.value)} />
               </div>
             </>
@@ -478,11 +887,11 @@ export function InventoryPage({
         <div className="form-grid">
           <div className="form-group">
             <label className="form-label">Code</label>
-            <input className="input" value={catCode} onChange={(e) => setCatCode(e.target.value)} placeholder="e.g. FRZ" />
+            <input className="input" value={catCode} onChange={(e) => setCatCode(e.target.value)} placeholder="e.g. BEV" />
           </div>
           <div className="form-group">
             <label className="form-label">Name</label>
-            <input className="input" value={catName} onChange={(e) => setCatName(e.target.value)} placeholder="Frozen Goods" />
+            <input className="input" value={catName} onChange={(e) => setCatName(e.target.value)} placeholder="Beverages" />
           </div>
           <div className="form-group full">
             <label className="form-label">Description</label>
@@ -491,46 +900,137 @@ export function InventoryPage({
         </div>
       </Modal>
 
-      {/* Stock Adjustment Modal */}
+      {/* Physical Count / Adjust Modal */}
       <Modal
         open={!!adjustProd}
-        title={adjustProd ? `Adjust Stock — ${adjustProd.sku} (${adjustProd.name})` : ''}
+        title={adjustProd ? `Count Stock — ${adjustProd.name}` : ''}
         onClose={() => setAdjustProd(null)}
         footer={
           <>
             <button type="button" className="btn btn-secondary" onClick={() => setAdjustProd(null)}>Cancel</button>
-            <button type="button" className="btn btn-primary" disabled={saving || Number(adjDelta) === 0} onClick={handleAdjust}>
-              {saving ? 'Applying...' : 'Apply Adjustment'}
+            <button type="button" className="btn btn-primary" disabled={saving || countDelta === 0 || countedNum < 0} onClick={handleAdjust}>
+              {saving ? 'Saving...' : canEditCatalog ? 'Approve & Update Stock' : 'Submit for Manager Approval'}
             </button>
           </>
         }
       >
+        {!canEditCatalog && (
+          <div
+            style={{
+              background: 'var(--warning-soft)',
+              color: '#92400e',
+              padding: '8px 12px',
+              borderRadius: 8,
+              fontSize: 12.5,
+              marginBottom: 12,
+            }}
+          >
+            Your count will be saved as <strong>Pending</strong> until a manager approves it.
+          </div>
+        )}
         <div className="form-grid">
-          <div className="form-group">
-            <label className="form-label">Warehouse</label>
-            <select className="select" value={adjWhId} onChange={(e) => setAdjWhId(e.target.value)}>
+          <div className="form-group full">
+            <label className="form-label">Location</label>
+            <select className="select" value={adjWhId} onChange={(e) => handleWhChangeForCount(e.target.value)}>
               {warehouses.map((w) => (
                 <option key={w.id} value={w.id}>{w.name} ({w.code})</option>
               ))}
             </select>
           </div>
           <div className="form-group">
-            <label className="form-label">Movement Type</label>
-            <select className="select" value={adjType} onChange={(e) => setAdjType(e.target.value as 'adjustment' | 'receive' | 'return')}>
-              <option value="adjustment">Cycle Count / Shrinkage Adjustment</option>
-              <option value="receive">Manual Stock Receipt (+)</option>
-              <option value="return">Customer Return (+)</option>
-            </select>
+            <label className="form-label">System Expects</label>
+            <input className="input" value={expectedCount} disabled />
           </div>
           <div className="form-group">
-            <label className="form-label">Quantity Change (use negative to deduct)</label>
-            <input className="input" type="number" value={adjDelta} onChange={(e) => setAdjDelta(e.target.value)} />
+            <label className="form-label">Actual Count on Shelf</label>
+            <input className="input" type="number" min="0" value={adjCountedQty} onChange={(e) => setAdjCountedQty(e.target.value)} />
           </div>
           <div className="form-group full">
-            <label className="form-label">Reason / Notes</label>
-            <input className="input" value={adjNotes} onChange={(e) => setAdjNotes(e.target.value)} placeholder="e.g. Q4 cycle count variance or damaged pallets" />
+            <div style={{ fontSize: 13 }}>
+              Difference:{' '}
+              <strong style={{ color: countDelta > 0 ? 'var(--success)' : countDelta < 0 ? 'var(--danger)' : 'var(--text-muted)' }}>
+                {countDelta > 0 ? `+${countDelta} units (more than expected)` : countDelta < 0 ? `${countDelta} units (less than expected)` : '0 (matches system)'}
+              </strong>
+            </div>
+          </div>
+          <div className="form-group full">
+            <label className="form-label">Reason for Difference</label>
+            <select className="select" value={adjReason} onChange={(e) => setAdjReason(e.target.value as AdjustmentReason)}>
+              {REASON_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+          </div>
+          <div className="form-group full">
+            <label className="form-label">Notes (optional)</label>
+            <input className="input" value={adjNotes} onChange={(e) => setAdjNotes(e.target.value)} placeholder="e.g. 2 bottles broken on shelf A3" />
           </div>
         </div>
+      </Modal>
+
+      {/* Manager Review Modal */}
+      <Modal
+        open={!!reviewAdj}
+        title={reviewAdj ? `Review Count — ${reviewAdj.adjustment_number}` : ''}
+        onClose={() => setReviewAdj(null)}
+        footer={
+          <>
+            <button type="button" className="btn btn-secondary" onClick={() => setReviewAdj(null)}>Cancel</button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={saving}
+              style={{ color: 'var(--danger)' }}
+              onClick={() => void handleReviewAdjustment('reject')}
+            >
+              <X size={14} /> Reject
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={saving}
+              onClick={() => void handleReviewAdjustment('approve')}
+            >
+              <Check size={14} /> Approve &amp; Apply
+            </button>
+          </>
+        }
+      >
+        {reviewAdj && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ fontSize: 13.5 }}>
+              <strong>{reviewAdj.product_name}</strong> <span className="mono">({reviewAdj.product_sku})</span> at{' '}
+              <strong>{reviewAdj.warehouse_name}</strong>
+            </div>
+            <div style={{ display: 'flex', gap: 18, fontSize: 13 }}>
+              <span>Expected: <strong>{reviewAdj.expected_qty}</strong></span>
+              <span>Counted: <strong>{reviewAdj.counted_qty}</strong></span>
+              <span>
+                Difference:{' '}
+                <strong style={{ color: reviewAdj.quantity_change >= 0 ? 'var(--success)' : 'var(--danger)' }}>
+                  {reviewAdj.quantity_change >= 0 ? `+${reviewAdj.quantity_change}` : reviewAdj.quantity_change}
+                </strong>
+              </span>
+            </div>
+            <div style={{ fontSize: 13 }}>
+              Reason: <Badge tone="warning">{reasonLabel(reviewAdj.reason)}</Badge>{' '}
+              {reviewAdj.notes && <span style={{ color: 'var(--text-muted)' }}>— {reviewAdj.notes}</span>}
+            </div>
+            <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+              Submitted by <strong>{reviewAdj.requested_by_username || 'staff'}</strong> on{' '}
+              {new Date(reviewAdj.created_at).toLocaleString()}
+            </div>
+            <div className="form-group">
+              <label className="form-label">Manager Review Note (optional)</label>
+              <input
+                className="input"
+                value={reviewNotes}
+                onChange={(e) => setReviewNotes(e.target.value)}
+                placeholder="e.g. Verified on shelf with storekeeper"
+              />
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   )

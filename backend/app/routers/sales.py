@@ -11,6 +11,8 @@ from app.models import (
     Product,
     SalesOrder,
     SalesOrderItem,
+    StockMovement,
+    StockReturn,
     User,
     Warehouse,
     WarehouseStock,
@@ -363,19 +365,60 @@ def update_sales_order_status(
         if old_status in reserved_states:
             _release_reserved_stock(db, so)
         elif old_status in dispatched_states:
+            is_damaged = payload.restock_condition == "damaged_discard"
             for item in so.items:
-                record_stock_movement(
-                    db,
-                    movement_type="return",
+                ret_num = next_sequence_code(db, StockReturn, "return_number", "RET")
+                ret = StockReturn(
+                    return_number=ret_num,
+                    sales_order_id=so.id,
                     product_id=item.product_id,
                     warehouse_id=so.warehouse_id,
-                    quantity_change=item.quantity,
-                    unit_cost=item.unit_cost_snapshot,
-                    reference_type="sales_order_cancel",
-                    reference_id=so.id,
-                    notes=f"Restored stock from cancelled {so.order_number}",
-                    user=current_user,
+                    quantity_resellable=0 if is_damaged else item.quantity,
+                    quantity_damaged=item.quantity if is_damaged else 0,
+                    reason="order_cancelled",
+                    notes=payload.notes.strip() or f"Cancelled {so.order_number}",
+                    created_by_user_id=current_user.id,
                 )
+                db.add(ret)
+                db.flush()
+                if is_damaged:
+                    stock_row = db.scalar(
+                        select(WarehouseStock).where(
+                            WarehouseStock.warehouse_id == so.warehouse_id,
+                            WarehouseStock.product_id == item.product_id,
+                        )
+                    )
+                    balance_now = stock_row.quantity_on_hand if stock_row else 0
+                    db.add(
+                        StockMovement(
+                            movement_type="return_discard",
+                            product_id=item.product_id,
+                            warehouse_id=so.warehouse_id,
+                            reference_type="sales_order_cancel",
+                            reference_id=so.id,
+                            quantity_change=0,
+                            damaged_quantity=item.quantity,
+                            balance_after=balance_now,
+                            unit_cost=item.unit_cost_snapshot,
+                            reason="customer_return_damaged",
+                            notes=payload.notes.strip() or f"Cancelled {so.order_number} — damaged / discarded",
+                            created_by_user_id=current_user.id,
+                        )
+                    )
+                else:
+                    record_stock_movement(
+                        db,
+                        movement_type="return",
+                        product_id=item.product_id,
+                        warehouse_id=so.warehouse_id,
+                        quantity_change=item.quantity,
+                        unit_cost=item.unit_cost_snapshot,
+                        reference_type="sales_order_cancel",
+                        reference_id=so.id,
+                        reason="customer_return_resell",
+                        notes=payload.notes.strip() or f"Restored sellable stock from cancelled {so.order_number}",
+                        user=current_user,
+                    )
 
     so.status = new_status
     action_code = "SO_SHIP" if new_status in dispatched_states else "UPDATE"

@@ -112,6 +112,7 @@ CREATE TABLE IF NOT EXISTS products (
     reorder_level INTEGER NOT NULL DEFAULT 10,
     reorder_quantity INTEGER NOT NULL DEFAULT 50,
     weight_kg NUMERIC(10, 3) NOT NULL DEFAULT 0,
+    image_url TEXT NOT NULL DEFAULT '',
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -131,14 +132,16 @@ CREATE TABLE IF NOT EXISTS warehouse_stock (
 
 CREATE TABLE IF NOT EXISTS stock_movements (
     id SERIAL PRIMARY KEY,
-    movement_type VARCHAR(30) NOT NULL CHECK (movement_type IN ('receive', 'dispatch', 'transfer_out', 'transfer_in', 'adjustment', 'return')),
+    movement_type VARCHAR(30) NOT NULL CHECK (movement_type IN ('receive', 'damaged_receipt', 'dispatch', 'internal_use', 'transfer_out', 'transfer_in', 'adjustment', 'return', 'return_discard')),
     product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
     warehouse_id INTEGER NOT NULL REFERENCES warehouses(id) ON DELETE CASCADE,
     reference_type VARCHAR(40) NOT NULL DEFAULT 'manual',
     reference_id INTEGER,
     quantity_change INTEGER NOT NULL,
+    damaged_quantity INTEGER NOT NULL DEFAULT 0,
     balance_after INTEGER NOT NULL,
     unit_cost NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    reason VARCHAR(40) NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '',
     created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -186,6 +189,7 @@ CREATE TABLE IF NOT EXISTS purchase_orders (
     supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE RESTRICT,
     warehouse_id INTEGER NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,
     status VARCHAR(20) NOT NULL DEFAULT 'ordered' CHECK (status IN ('draft', 'ordered', 'partial', 'received', 'cancelled')),
+    delivery_condition VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (delivery_condition IN ('pending', 'complete', 'partial', 'damaged')),
     order_date DATE NOT NULL DEFAULT CURRENT_DATE,
     expected_date DATE,
     received_date DATE,
@@ -194,6 +198,7 @@ CREATE TABLE IF NOT EXISTS purchase_orders (
     shipping_cost NUMERIC(14, 2) NOT NULL DEFAULT 0,
     total_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
     notes TEXT NOT NULL DEFAULT '',
+    receive_notes TEXT NOT NULL DEFAULT '',
     created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -204,6 +209,7 @@ CREATE TABLE IF NOT EXISTS purchase_order_items (
     product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
     quantity_ordered INTEGER NOT NULL CHECK (quantity_ordered > 0),
     quantity_received INTEGER NOT NULL DEFAULT 0,
+    quantity_damaged INTEGER NOT NULL DEFAULT 0,
     unit_cost NUMERIC(12, 2) NOT NULL DEFAULT 0,
     line_total NUMERIC(14, 2) NOT NULL DEFAULT 0
 );
@@ -271,6 +277,39 @@ CREATE TABLE IF NOT EXISTS expenses (
     status VARCHAR(20) NOT NULL DEFAULT 'paid' CHECK (status IN ('pending', 'approved', 'paid')),
     reference_no VARCHAR(80) NOT NULL DEFAULT '',
     description TEXT NOT NULL DEFAULT '',
+    created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS stock_adjustments (
+    id SERIAL PRIMARY KEY,
+    adjustment_number VARCHAR(40) NOT NULL UNIQUE,
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    warehouse_id INTEGER NOT NULL REFERENCES warehouses(id) ON DELETE CASCADE,
+    bin_id INTEGER REFERENCES storage_bins(id) ON DELETE SET NULL,
+    expected_qty INTEGER NOT NULL DEFAULT 0,
+    counted_qty INTEGER NOT NULL DEFAULT 0,
+    quantity_change INTEGER NOT NULL DEFAULT 0,
+    reason VARCHAR(40) NOT NULL DEFAULT 'counting_error',
+    notes TEXT NOT NULL DEFAULT '',
+    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+    requested_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    reviewed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    review_notes TEXT NOT NULL DEFAULT '',
+    reviewed_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS stock_returns (
+    id SERIAL PRIMARY KEY,
+    return_number VARCHAR(40) NOT NULL UNIQUE,
+    sales_order_id INTEGER REFERENCES sales_orders(id) ON DELETE SET NULL,
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    warehouse_id INTEGER NOT NULL REFERENCES warehouses(id) ON DELETE CASCADE,
+    quantity_resellable INTEGER NOT NULL DEFAULT 0,
+    quantity_damaged INTEGER NOT NULL DEFAULT 0,
+    reason VARCHAR(40) NOT NULL DEFAULT 'customer_return',
+    notes TEXT NOT NULL DEFAULT '',
     created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

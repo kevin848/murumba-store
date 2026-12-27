@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from app.config import get_settings
-from app.database import Base, engine
+from app.database import Base, engine, ensure_schema_upgrades
 from app.routers import auth, company, finance, inventory, procurement, sales
 
 
@@ -13,6 +13,7 @@ from app.routers import auth, company, finance, inventory, procurement, sales
 async def lifespan(_: FastAPI):
     try:
         Base.metadata.create_all(bind=engine)
+        ensure_schema_upgrades(engine)
     except Exception as exc:
         # Log warning instead of crashing import if DB isn't configured yet
         print(f"[startup] Database schema check skipped or failed: {exc}")

@@ -127,6 +127,7 @@ export interface Product {
   reorder_level: number
   reorder_quantity: number
   weight_kg: string | number
+  image_url?: string
   is_active: boolean
   created_at: string
   updated_at: string
@@ -134,7 +135,57 @@ export interface Product {
   total_reserved: number
   total_available: number
   low_stock: boolean
+  stock_status: 'in_stock' | 'low_stock' | 'out_of_stock'
   warehouse_breakdown: StockByWarehouse[]
+}
+
+export type AdjustmentReason =
+  | 'counting_error'
+  | 'damaged'
+  | 'expired'
+  | 'theft'
+  | 'found_stock'
+  | 'spoiled'
+  | 'other'
+
+export interface StockAdjustment {
+  id: number
+  adjustment_number: string
+  product_id: number
+  product_sku: string
+  product_name: string
+  warehouse_id: number
+  warehouse_name: string
+  bin_id: number | null
+  expected_qty: number
+  counted_qty: number
+  quantity_change: number
+  reason: AdjustmentReason | string
+  notes: string
+  status: 'pending' | 'approved' | 'rejected'
+  requested_by_username: string | null
+  reviewed_by_username: string | null
+  review_notes: string
+  reviewed_at: string | null
+  created_at: string
+}
+
+export interface StockReturn {
+  id: number
+  return_number: string
+  sales_order_id: number | null
+  sales_order_number: string | null
+  product_id: number
+  product_sku: string
+  product_name: string
+  warehouse_id: number
+  warehouse_name: string
+  quantity_resellable: number
+  quantity_damaged: number
+  reason: string
+  notes: string
+  username: string | null
+  created_at: string
 }
 
 export interface StockMovement {
@@ -148,8 +199,10 @@ export interface StockMovement {
   reference_type: string
   reference_id: number | null
   quantity_change: number
+  damaged_quantity?: number
   balance_after: number
   unit_cost: string | number
+  reason?: string
   notes: string
   username: string | null
   created_at: string
@@ -201,6 +254,7 @@ export interface PurchaseOrderItem {
   product_name: string
   quantity_ordered: number
   quantity_received: number
+  quantity_damaged?: number
   unit_cost: string | number
   line_total: string | number
 }
@@ -213,6 +267,7 @@ export interface PurchaseOrder {
   warehouse_id: number
   warehouse_name: string
   status: 'draft' | 'ordered' | 'partial' | 'received' | 'cancelled'
+  delivery_condition?: 'pending' | 'complete' | 'partial' | 'damaged'
   order_date: string
   expected_date: string | null
   received_date: string | null
@@ -221,6 +276,7 @@ export interface PurchaseOrder {
   shipping_cost: string | number
   total_amount: string | number
   notes: string
+  receive_notes?: string
   created_at: string
   items: PurchaseOrderItem[]
 }
@@ -333,7 +389,11 @@ export interface DashboardData {
     total_skus: number
     total_units: number
     active_warehouses: number
+    in_stock_count?: number
     low_stock_count: number
+    out_of_stock_count?: number
+    pending_adjustments_count?: number
+    damaged_units_logged?: number
     pending_purchase_orders: number
     open_sales_orders: number
     total_suppliers: number
@@ -349,9 +409,47 @@ export interface DashboardData {
     id: number
     sku: string
     name: string
+    image_url?: string
+    unit_of_measure?: string
     available: number
     reorder_level: number
     reorder_quantity: number
+    stock_status?: 'in_stock' | 'low_stock' | 'out_of_stock'
+  }>
+  top_selling_products?: Array<{
+    id: number
+    sku: string
+    name: string
+    image_url?: string
+    unit_of_measure?: string
+    on_hand: number
+    units_sold: number
+    revenue: number | null
+    stock_value: number | null
+  }>
+  slow_moving_products?: Array<{
+    id: number
+    sku: string
+    name: string
+    image_url?: string
+    unit_of_measure?: string
+    on_hand: number
+    units_sold: number
+    revenue: number | null
+    stock_value: number | null
+  }>
+  pending_adjustments?: Array<{
+    id: number
+    adjustment_number: string
+    product_sku: string
+    product_name: string
+    warehouse_name: string
+    expected_qty: number
+    counted_qty: number
+    quantity_change: number
+    reason: string
+    requested_by: string
+    created_at: string
   }>
   category_breakdown: Array<{ category: string; units: number; value: number }>
   warehouse_utilization: Array<{
@@ -371,7 +469,9 @@ export interface DashboardData {
     product_name: string
     warehouse_name: string
     quantity_change: number
+    damaged_quantity?: number
     balance_after: number
+    reason?: string
     created_at: string
   }>
 }

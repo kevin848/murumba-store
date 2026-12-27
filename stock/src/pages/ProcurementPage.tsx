@@ -10,6 +10,25 @@ interface POLineDraft {
   unit_cost: number
 }
 
+interface ReceiveLineDraft {
+  item_id: number
+  sku: string
+  name: string
+  ordered: number
+  already_received: number
+  already_damaged: number
+  remaining: number
+  good_qty: number
+  damaged_qty: number
+}
+
+const CONDITION_LABEL: Record<string, string> = {
+  pending: 'Not received',
+  complete: 'Complete (Good)',
+  partial: 'Partial delivery',
+  damaged: 'Has damaged items',
+}
+
 export function ProcurementPage({
   suppliers,
   purchaseOrders,
@@ -54,6 +73,12 @@ export function ProcurementPage({
   const [poNotes, setPoNotes] = useState('')
   const [poLines, setPoLines] = useState<POLineDraft[]>([])
 
+  // Receive Delivery modal
+  const [receivePo, setReceivePo] = useState<PurchaseOrder | null>(null)
+  const [receiveLines, setReceiveLines] = useState<ReceiveLineDraft[]>([])
+  const [receiveNotes, setReceiveNotes] = useState('')
+  const [recordExpense, setRecordExpense] = useState(true)
+
   const openCreateSupplier = () => {
     setEditingSup(null)
     setSupCompany('')
@@ -97,6 +122,32 @@ export function ProcurementPage({
     ])
     setError('')
     setPoOpen(true)
+  }
+
+  const openReceiveModal = (po: PurchaseOrder) => {
+    setReceivePo(po)
+    setReceiveNotes('')
+    setRecordExpense(true)
+    setReceiveLines(
+      po.items
+        .map((it) => {
+          const alreadyDamaged = it.quantity_damaged ?? 0
+          const remaining = Math.max(0, it.quantity_ordered - it.quantity_received - alreadyDamaged)
+          return {
+            item_id: it.id,
+            sku: it.product_sku,
+            name: it.product_name,
+            ordered: it.quantity_ordered,
+            already_received: it.quantity_received,
+            already_damaged: alreadyDamaged,
+            remaining,
+            good_qty: remaining,
+            damaged_qty: 0,
+          }
+        })
+        .filter((l) => l.remaining > 0),
+    )
+    setError('')
   }
 
   const handleSaveSupplier = async () => {
@@ -189,16 +240,39 @@ export function ProcurementPage({
     }
   }
 
-  const handleReceiveAll = async (poId: number) => {
+  const updateReceiveLine = (itemId: number, patch: Partial<ReceiveLineDraft>) => {
+    setReceiveLines((prev) => prev.map((line) => (line.item_id === itemId ? { ...line, ...patch } : line)))
+  }
+
+  const liveHasDamaged = receiveLines.some((l) => l.damaged_qty > 0)
+  const liveAllAccounted = receiveLines.every((l) => l.good_qty + l.damaged_qty >= l.remaining)
+  const liveCondition = liveHasDamaged ? 'damaged' : liveAllAccounted ? 'complete' : 'partial'
+  const liveInvalid = receiveLines.some((l) => l.good_qty < 0 || l.damaged_qty < 0 || l.good_qty + l.damaged_qty > l.remaining)
+  const liveTotalEntered = receiveLines.reduce((acc, l) => acc + l.good_qty + l.damaged_qty, 0)
+
+  const handleConfirmReceive = async () => {
+    if (!receivePo) return
+    setSaving(true)
     setError('')
     try {
-      await apiRequest(`/api/purchase-orders/${poId}/receive`, {
+      await apiRequest(`/api/purchase-orders/${receivePo.id}/receive`, {
         method: 'POST',
-        body: JSON.stringify({ record_expense: true }),
+        body: JSON.stringify({
+          record_expense: recordExpense,
+          notes: receiveNotes,
+          items: receiveLines.map((l) => ({
+            item_id: l.item_id,
+            quantity_to_receive: Number(l.good_qty) || 0,
+            quantity_damaged: Number(l.damaged_qty) || 0,
+          })),
+        }),
       })
+      setReceivePo(null)
       await onReload()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to receive stock')
+      setError(err instanceof Error ? err.message : 'Failed to receive delivery')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -218,7 +292,7 @@ export function ProcurementPage({
       <div className="toolbar">
         <div className="tabs">
           <button type="button" className={`tab-btn ${subTab === 'pos' ? 'active' : ''}`} onClick={() => setSubTab('pos')}>
-            Purchase Orders ({purchaseOrders.length})
+            Deliveries &amp; Orders ({purchaseOrders.length})
           </button>
           <button type="button" className={`tab-btn ${subTab === 'suppliers' ? 'active' : ''}`} onClick={() => setSubTab('suppliers')}>
             Suppliers ({suppliers.length})
@@ -234,10 +308,10 @@ export function ProcurementPage({
               type="button"
               className="btn btn-primary"
               disabled={suppliers.length === 0 || warehouses.length === 0 || products.length === 0}
-              title={suppliers.length === 0 || warehouses.length === 0 || products.length === 0 ? 'Add at least 1 supplier, warehouse, and SKU first' : 'Create PO'}
+              title={suppliers.length === 0 || warehouses.length === 0 || products.length === 0 ? 'Add at least 1 supplier, warehouse, and product first' : 'Order Stock'}
               onClick={openCreatePO}
             >
-              <Plus size={15} /> Create Purchase Order
+              <Plus size={15} /> Order Stock
             </button>
           </div>
         )}
@@ -249,52 +323,75 @@ export function ProcurementPage({
             <table className="table">
               <thead>
                 <tr>
-                  <th>PO Number</th>
+                  <th>Order #</th>
                   <th>Supplier</th>
-                  <th>Destination Warehouse</th>
+                  <th>Receiving Location</th>
                   <th>Order Date</th>
-                  <th>Line Items</th>
+                  <th>Items Received</th>
                   <th className="text-right">Total</th>
-                  <th>Status</th>
+                  <th>Status &amp; Condition</th>
                   <th className="text-right">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {purchaseOrders.map((po) => (
-                  <tr key={po.id}>
-                    <td className="mono" style={{ fontWeight: 600 }}>{po.po_number}</td>
-                    <td>{po.supplier_name}</td>
-                    <td>{po.warehouse_name}</td>
-                    <td>{po.order_date}</td>
-                    <td>
-                      {po.items.map((it) => (
-                        <div key={it.id} style={{ fontSize: 12 }}>
-                          <span className="mono">{it.product_sku}</span>: {it.quantity_received}/{it.quantity_ordered} @ {formatMoney(it.unit_cost, currency)}
+                {purchaseOrders.map((po) => {
+                  const cond = po.delivery_condition || 'pending'
+                  return (
+                    <tr key={po.id}>
+                      <td className="mono" style={{ fontWeight: 600 }}>{po.po_number}</td>
+                      <td>{po.supplier_name}</td>
+                      <td>{po.warehouse_name}</td>
+                      <td>{po.order_date}</td>
+                      <td>
+                        {po.items.map((it) => {
+                          const dmg = it.quantity_damaged ?? 0
+                          return (
+                            <div key={it.id} style={{ fontSize: 12 }}>
+                              <span className="mono">{it.product_sku}</span>: <strong>{it.quantity_received}</strong>/{it.quantity_ordered} good
+                              {dmg > 0 && (
+                                <span style={{ color: 'var(--danger)', marginLeft: 6, fontWeight: 600 }}>
+                                  ({dmg} damaged)
+                                </span>
+                              )}
+                            </div>
+                          )
+                        })}
+                        {po.receive_notes && (
+                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 3 }}>
+                            Note: {po.receive_notes}
+                          </div>
+                        )}
+                      </td>
+                      <td className="text-right" style={{ fontWeight: 600 }}>{formatMoney(po.total_amount, currency)}</td>
+                      <td>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                          <Badge tone={statusTone(po.status)}>{po.status}</Badge>
+                          {po.status !== 'cancelled' && cond !== 'pending' && (
+                            <Badge tone={statusTone(cond)}>{CONDITION_LABEL[cond] || cond}</Badge>
+                          )}
                         </div>
-                      ))}
-                    </td>
-                    <td className="text-right" style={{ fontWeight: 600 }}>{formatMoney(po.total_amount, currency)}</td>
-                    <td><Badge tone={statusTone(po.status)}>{po.status}</Badge></td>
-                    <td className="text-right">
-                      <div style={{ display: 'inline-flex', gap: 6 }}>
-                        {(po.status === 'ordered' || po.status === 'partial') && (
-                          <button type="button" className="btn btn-primary btn-sm" onClick={() => handleReceiveAll(po.id)}>
-                            <PackageCheck size={13} /> Receive Stock
-                          </button>
-                        )}
-                        {canManage && po.status === 'ordered' && (
-                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleCancelPO(po.id)} title="Cancel PO">
-                            <XCircle size={13} />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="text-right">
+                        <div style={{ display: 'inline-flex', gap: 6 }}>
+                          {(po.status === 'ordered' || po.status === 'partial') && (
+                            <button type="button" className="btn btn-primary btn-sm" onClick={() => openReceiveModal(po)}>
+                              <PackageCheck size={13} /> Receive Delivery
+                            </button>
+                          )}
+                          {canManage && po.status === 'ordered' && (
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleCancelPO(po.id)} title="Cancel Order">
+                              <XCircle size={13} />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
                 {purchaseOrders.length === 0 && (
                   <tr>
                     <td colSpan={8} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>
-                      No purchase orders yet. Add a supplier, warehouse, and SKU, then create your first PO.
+                      No supplier orders yet. Click <strong>Order Stock</strong> to create your first purchase order.
                     </td>
                   </tr>
                 )}
@@ -365,10 +462,111 @@ export function ProcurementPage({
         </div>
       )}
 
+      {/* Receive Delivery Modal */}
+      <Modal
+        open={!!receivePo}
+        wide
+        title={receivePo ? `Receive Delivery — ${receivePo.po_number} (${receivePo.supplier_name})` : ''}
+        onClose={() => setReceivePo(null)}
+        footer={
+          <>
+            <button type="button" className="btn btn-secondary" onClick={() => setReceivePo(null)}>Cancel</button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={saving || liveInvalid || liveTotalEntered === 0}
+              onClick={handleConfirmReceive}
+            >
+              {saving ? 'Saving...' : 'Confirm Delivery'}
+            </button>
+          </>
+        }
+      >
+        <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 12 }}>
+          Only <strong>Good Qty</strong> is added to sellable shelf stock. Any <strong>Damaged Qty</strong> is recorded separately so your shelves always stay accurate.
+        </p>
+
+        <div style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span style={{ fontSize: 13, fontWeight: 600 }}>Delivery condition:</span>
+          <Badge tone={statusTone(liveCondition)}>{CONDITION_LABEL[liveCondition]}</Badge>
+          {liveInvalid && (
+            <span style={{ color: 'var(--danger)', fontSize: 12 }}>Good + Damaged cannot exceed remaining qty.</span>
+          )}
+        </div>
+
+        <div className="table-wrap" style={{ marginBottom: 14 }}>
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th className="text-right">Remaining</th>
+                <th className="text-right">Good Qty (Add to Shelf)</th>
+                <th className="text-right">Damaged Qty (Not Stocked)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {receiveLines.map((line) => (
+                <tr key={line.item_id}>
+                  <td>
+                    <div style={{ fontWeight: 600 }}>{line.name}</div>
+                    <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                      {line.sku} · Ordered {line.ordered}, Received {line.already_received}
+                      {line.already_damaged > 0 ? `, Damaged ${line.already_damaged}` : ''}
+                    </div>
+                  </td>
+                  <td className="text-right"><strong>{line.remaining}</strong></td>
+                  <td className="text-right">
+                    <input
+                      className="input"
+                      type="number"
+                      min="0"
+                      max={line.remaining}
+                      style={{ width: 96, textAlign: 'right' }}
+                      value={line.good_qty}
+                      onChange={(e) => updateReceiveLine(line.item_id, { good_qty: Number(e.target.value) })}
+                    />
+                  </td>
+                  <td className="text-right">
+                    <input
+                      className="input"
+                      type="number"
+                      min="0"
+                      max={line.remaining}
+                      style={{ width: 96, textAlign: 'right' }}
+                      value={line.damaged_qty}
+                      onChange={(e) => updateReceiveLine(line.item_id, { damaged_qty: Number(e.target.value) })}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="form-group" style={{ marginBottom: 10 }}>
+          <label className="form-label">Delivery Notes (optional)</label>
+          <input
+            className="input"
+            value={receiveNotes}
+            onChange={(e) => setReceiveNotes(e.target.value)}
+            placeholder="e.g. 2 crushed boxes reported to driver"
+          />
+        </div>
+
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+          <input
+            type="checkbox"
+            checked={recordExpense}
+            onChange={(e) => setRecordExpense(e.target.checked)}
+          />
+          Automatically record procurement cost as an expense once order is completed
+        </label>
+      </Modal>
+
       {/* Supplier Modal */}
       <Modal
         open={supOpen}
-        title={editingSup ? `Edit Supplier — ${editingSup.code}` : 'Add Wholesale Supplier'}
+        title={editingSup ? `Edit Supplier — ${editingSup.code}` : 'Add Supplier'}
         onClose={() => setSupOpen(false)}
         footer={
           <>
@@ -413,13 +611,13 @@ export function ProcurementPage({
       <Modal
         open={poOpen}
         wide
-        title="Create Purchase Order"
+        title="Order Stock from Supplier"
         onClose={() => setPoOpen(false)}
         footer={
           <>
             <button type="button" className="btn btn-secondary" onClick={() => setPoOpen(false)}>Cancel</button>
             <button type="button" className="btn btn-primary" disabled={saving || poLines.length === 0} onClick={handleCreatePO}>
-              {saving ? 'Creating...' : `Submit PO (${formatMoney(poTotal, currency)})`}
+              {saving ? 'Creating...' : `Submit Order (${formatMoney(poTotal, currency)})`}
             </button>
           </>
         }
@@ -432,7 +630,7 @@ export function ProcurementPage({
             </select>
           </div>
           <div className="form-group">
-            <label className="form-label">Receiving Warehouse</label>
+            <label className="form-label">Receiving Location</label>
             <select className="select" value={poWarehouseId} onChange={(e) => setPoWarehouseId(e.target.value)}>
               {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name} ({w.code})</option>)}
             </select>
@@ -457,7 +655,7 @@ export function ProcurementPage({
 
         <div style={{ marginBottom: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <strong>Order Line Items</strong>
+            <strong>Order Items</strong>
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -510,7 +708,7 @@ export function ProcurementPage({
 
         <div className="form-group">
           <label className="form-label">Notes</label>
-          <input className="input" value={poNotes} onChange={(e) => setPoNotes(e.target.value)} placeholder="Delivery dock instructions..." />
+          <input className="input" value={poNotes} onChange={(e) => setPoNotes(e.target.value)} placeholder="Delivery instructions..." />
         </div>
       </Modal>
     </div>

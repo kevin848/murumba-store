@@ -165,6 +165,7 @@ class Product(Base):
     reorder_level: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
     reorder_quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
     weight_kg: Mapped[Decimal] = mapped_column(Numeric(10, 3), nullable=False, default=Decimal("0.000"))
+    image_url: Mapped[str] = mapped_column(Text, nullable=False, default="")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
@@ -201,8 +202,10 @@ class StockMovement(Base):
     reference_type: Mapped[str] = mapped_column(String(40), nullable=False, default="manual")
     reference_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     quantity_change: Mapped[int] = mapped_column(Integer, nullable=False)
+    damaged_quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     balance_after: Mapped[int] = mapped_column(Integer, nullable=False)
     unit_cost: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
+    reason: Mapped[str] = mapped_column(String(40), nullable=False, default="")
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
@@ -270,6 +273,7 @@ class PurchaseOrder(Base):
     supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id", ondelete="RESTRICT"), nullable=False)
     warehouse_id: Mapped[int] = mapped_column(ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="ordered")
+    delivery_condition: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
     order_date: Mapped[date] = mapped_column(Date, nullable=False, default=date.today)
     expected_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     received_date: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -278,6 +282,7 @@ class PurchaseOrder(Base):
     shipping_cost: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=Decimal("0.00"))
     total_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=Decimal("0.00"))
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    receive_notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
 
@@ -294,6 +299,7 @@ class PurchaseOrderItem(Base):
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="RESTRICT"), nullable=False)
     quantity_ordered: Mapped[int] = mapped_column(Integer, nullable=False)
     quantity_received: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    quantity_damaged: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     unit_cost: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     line_total: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=Decimal("0.00"))
 
@@ -384,6 +390,53 @@ class Expense(Base):
 
     department: Mapped[Department | None] = relationship()
     warehouse: Mapped[Warehouse | None] = relationship()
+
+
+class StockAdjustment(Base):
+    __tablename__ = "stock_adjustments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    adjustment_number: Mapped[str] = mapped_column(String(40), unique=True, nullable=False)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), nullable=False)
+    warehouse_id: Mapped[int] = mapped_column(ForeignKey("warehouses.id", ondelete="CASCADE"), nullable=False)
+    bin_id: Mapped[int | None] = mapped_column(ForeignKey("storage_bins.id", ondelete="SET NULL"), nullable=True)
+    expected_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    counted_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    quantity_change: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    reason: Mapped[str] = mapped_column(String(40), nullable=False, default="counting_error")
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    requested_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    reviewed_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    review_notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+    product: Mapped[Product] = relationship()
+    warehouse: Mapped[Warehouse] = relationship()
+    requested_by: Mapped[User | None] = relationship(foreign_keys=[requested_by_user_id])
+    reviewed_by: Mapped[User | None] = relationship(foreign_keys=[reviewed_by_user_id])
+
+
+class StockReturn(Base):
+    __tablename__ = "stock_returns"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    return_number: Mapped[str] = mapped_column(String(40), unique=True, nullable=False)
+    sales_order_id: Mapped[int | None] = mapped_column(ForeignKey("sales_orders.id", ondelete="SET NULL"), nullable=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), nullable=False)
+    warehouse_id: Mapped[int] = mapped_column(ForeignKey("warehouses.id", ondelete="CASCADE"), nullable=False)
+    quantity_resellable: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    quantity_damaged: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    reason: Mapped[str] = mapped_column(String(40), nullable=False, default="customer_return")
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+    sales_order: Mapped["SalesOrder | None"] = relationship()
+    product: Mapped[Product] = relationship()
+    warehouse: Mapped[Warehouse] = relationship()
+    created_by: Mapped[User | None] = relationship()
 
 
 class AuditLog(Base):

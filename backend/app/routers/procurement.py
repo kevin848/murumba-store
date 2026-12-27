@@ -11,9 +11,11 @@ from app.models import (
     Product,
     PurchaseOrder,
     PurchaseOrderItem,
+    StockMovement,
     Supplier,
     User,
     Warehouse,
+    WarehouseStock,
 )
 from app.schemas import (
     PurchaseOrderCreate,
@@ -132,6 +134,7 @@ def _serialize_po(po: PurchaseOrder) -> PurchaseOrderOut:
         warehouse_id=po.warehouse_id,
         warehouse_name=po.warehouse.name if po.warehouse else "",
         status=po.status,
+        delivery_condition=po.delivery_condition,
         order_date=po.order_date,
         expected_date=po.expected_date,
         received_date=po.received_date,
@@ -140,6 +143,7 @@ def _serialize_po(po: PurchaseOrder) -> PurchaseOrderOut:
         shipping_cost=po.shipping_cost,
         total_amount=po.total_amount,
         notes=po.notes,
+        receive_notes=po.receive_notes,
         created_at=po.created_at,
         items=[
             PurchaseOrderItemOut(
@@ -149,6 +153,7 @@ def _serialize_po(po: PurchaseOrder) -> PurchaseOrderOut:
                 product_name=item.product.name if item.product else "",
                 quantity_ordered=item.quantity_ordered,
                 quantity_received=item.quantity_received,
+                quantity_damaged=item.quantity_damaged,
                 unit_cost=item.unit_cost,
                 line_total=item.line_total,
             )
@@ -268,52 +273,108 @@ def receive_purchase_order(
     if po.status in ("received", "cancelled"):
         raise HTTPException(status_code=400, detail=f"Purchase order is already {po.status}")
 
-    req_map: dict[int, int] = {}
+    req_map: dict[int, tuple[int, int]] = {}
     if payload and payload.items:
-        req_map = {it.item_id: it.quantity_to_receive for it in payload.items}
+        req_map = {
+            it.item_id: (it.quantity_to_receive, it.quantity_damaged)
+            for it in payload.items
+        }
 
     received_any = False
     for item in po.items:
-        remaining = item.quantity_ordered - item.quantity_received
+        remaining = item.quantity_ordered - item.quantity_received - item.quantity_damaged
         if remaining <= 0:
             continue
-        qty_to_receive = req_map.get(item.id, remaining) if req_map else remaining
-        if qty_to_receive <= 0:
+        if req_map:
+            if item.id not in req_map:
+                continue
+            qty_good, qty_damaged = req_map[item.id]
+        else:
+            qty_good, qty_damaged = remaining, 0
+
+        if qty_good == 0 and qty_damaged == 0:
             continue
-        if qty_to_receive > remaining:
+        if qty_good + qty_damaged > remaining:
             raise HTTPException(
                 status_code=400,
-                detail=f"Cannot receive {qty_to_receive} units for item #{item.id}; only {remaining} remaining",
+                detail=(
+                    f"Cannot record {qty_good + qty_damaged} units (good + damaged) for "
+                    f"item #{item.id}; only {remaining} remaining"
+                ),
             )
-        item.quantity_received += qty_to_receive
+        item.quantity_received += qty_good
+        item.quantity_damaged += qty_damaged
         received_any = True
 
-        # Update product latest cost price if positive
-        if item.product and item.unit_cost > 0:
+        # Update product latest cost price if positive and good stock arrived
+        if qty_good > 0 and item.product and item.unit_cost > 0:
             item.product.cost_price = item.unit_cost
 
-        record_stock_movement(
-            db,
-            movement_type="receive",
-            product_id=item.product_id,
-            warehouse_id=po.warehouse_id,
-            quantity_change=qty_to_receive,
-            unit_cost=item.unit_cost,
-            reference_type="purchase_order",
-            reference_id=po.id,
-            notes=f"Received {qty_to_receive} units against {po.po_number}",
-            user=current_user,
-        )
+        if qty_good > 0:
+            record_stock_movement(
+                db,
+                movement_type="receive",
+                product_id=item.product_id,
+                warehouse_id=po.warehouse_id,
+                quantity_change=qty_good,
+                unit_cost=item.unit_cost,
+                reference_type="purchase_order",
+                reference_id=po.id,
+                reason="supplier_delivery",
+                notes=f"Received {qty_good} good units against {po.po_number}",
+                user=current_user,
+            )
+
+        if qty_damaged > 0:
+            stock_row = db.scalar(
+                select(WarehouseStock).where(
+                    WarehouseStock.warehouse_id == po.warehouse_id,
+                    WarehouseStock.product_id == item.product_id,
+                )
+            )
+            balance_now = stock_row.quantity_on_hand if stock_row else 0
+            db.add(
+                StockMovement(
+                    movement_type="damaged_receipt",
+                    product_id=item.product_id,
+                    warehouse_id=po.warehouse_id,
+                    reference_type="purchase_order",
+                    reference_id=po.id,
+                    quantity_change=0,
+                    damaged_quantity=qty_damaged,
+                    balance_after=balance_now,
+                    unit_cost=item.unit_cost,
+                    reason="supplier_damage",
+                    notes=f"Reported {qty_damaged} damaged units on {po.po_number} (not added to shelf)",
+                    created_by_user_id=current_user.id,
+                )
+            )
 
     if not received_any:
         raise HTTPException(status_code=400, detail="No remaining quantities to receive on this purchase order")
 
-    all_received = all(it.quantity_received >= it.quantity_ordered for it in po.items)
-    po.status = "received" if all_received else "partial"
-    if all_received:
+    all_accounted = all(
+        (it.quantity_received + it.quantity_damaged) >= it.quantity_ordered for it in po.items
+    )
+    any_damaged = any(it.quantity_damaged > 0 for it in po.items)
+    po.status = "received" if all_accounted else "partial"
+    if any_damaged:
+        po.delivery_condition = "damaged"
+    elif all_accounted:
+        po.delivery_condition = "complete"
+    else:
+        po.delivery_condition = "partial"
+
+    if payload and payload.notes.strip():
+        po.receive_notes = (
+            f"{po.receive_notes}\n{payload.notes.strip()}".strip()
+            if po.receive_notes
+            else payload.notes.strip()
+        )
+    if all_accounted:
         po.received_date = date.today()
 
-    if payload and payload.record_expense and all_received:
+    if payload and payload.record_expense and all_accounted:
         exp_num = next_sequence_code(db, Expense, "expense_number", "EXP")
         db.add(
             Expense(
@@ -337,7 +398,10 @@ def receive_purchase_order(
         action="PO_RECEIVE",
         entity_type="purchase_order",
         entity_id=po.id,
-        summary=f"Received stock for {po.po_number} (status={po.status})",
+        summary=(
+            f"Received delivery for {po.po_number} "
+            f"(status={po.status}, condition={po.delivery_condition})"
+        ),
     )
     db.commit()
     db.refresh(po)

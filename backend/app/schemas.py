@@ -277,6 +277,7 @@ class ProductCreate(BaseModel):
     reorder_level: int = 10
     reorder_quantity: int = 50
     weight_kg: Decimal = Decimal("0.000")
+    image_url: str = ""
     is_active: bool = True
     initial_warehouse_id: int | None = None
     initial_quantity: int = 0
@@ -297,6 +298,7 @@ class ProductUpdate(BaseModel):
     reorder_level: int | None = None
     reorder_quantity: int | None = None
     weight_kg: Decimal | None = None
+    image_url: str | None = None
     is_active: bool | None = None
 
 
@@ -328,6 +330,7 @@ class ProductOut(ORMModel):
     reorder_level: int
     reorder_quantity: int
     weight_kg: Decimal
+    image_url: str = ""
     is_active: bool
     created_at: datetime
     updated_at: datetime
@@ -335,17 +338,98 @@ class ProductOut(ORMModel):
     total_reserved: int = 0
     total_available: int = 0
     low_stock: bool = False
+    stock_status: Literal["in_stock", "low_stock", "out_of_stock"] = "out_of_stock"
     warehouse_breakdown: list[StockByWarehouseOut] = []
 
 
 # --- Stock Adjustments & Movements & Transfers ---
+AdjustmentReason = Literal[
+    "counting_error",
+    "damaged",
+    "expired",
+    "theft",
+    "found_stock",
+    "spoiled",
+    "other",
+]
+
+StockOutType = Literal["internal_use", "dispatch", "damaged"]
+
+
 class StockAdjustmentRequest(BaseModel):
     product_id: int
     warehouse_id: int
     bin_id: int | None = None
-    quantity_change: int
+    quantity_change: int | None = None
+    counted_qty: int | None = Field(default=None, ge=0)
     movement_type: Literal["adjustment", "receive", "return"] = "adjustment"
+    reason: AdjustmentReason = "counting_error"
     notes: str = ""
+    require_approval: bool = False
+
+
+class StockAdjustmentReviewRequest(BaseModel):
+    decision: Literal["approve", "reject"]
+    review_notes: str = ""
+
+
+class StockAdjustmentOut(ORMModel):
+    id: int
+    adjustment_number: str
+    product_id: int
+    product_sku: str
+    product_name: str
+    warehouse_id: int
+    warehouse_name: str
+    bin_id: int | None = None
+    expected_qty: int
+    counted_qty: int
+    quantity_change: int
+    reason: str
+    notes: str
+    status: Literal["pending", "approved", "rejected"]
+    requested_by_username: str | None = None
+    reviewed_by_username: str | None = None
+    review_notes: str = ""
+    reviewed_at: datetime | None = None
+    created_at: datetime
+
+
+class StockOutRequest(BaseModel):
+    product_id: int
+    warehouse_id: int
+    quantity: int = Field(gt=0)
+    movement_type: StockOutType = "internal_use"
+    reason: str = "internal_use"
+    notes: str = ""
+
+
+class StockReturnCreate(BaseModel):
+    sales_order_id: int | None = None
+    product_id: int
+    warehouse_id: int
+    quantity_resellable: int = Field(default=0, ge=0)
+    quantity_damaged: int = Field(default=0, ge=0)
+    reason: str = "customer_return"
+    notes: str = ""
+
+
+class StockReturnOut(ORMModel):
+    id: int
+    return_number: str
+    sales_order_id: int | None = None
+    sales_order_number: str | None = None
+    product_id: int
+    product_sku: str
+    product_name: str
+    warehouse_id: int
+    warehouse_name: str
+    quantity_resellable: int
+    quantity_damaged: int
+    reason: str
+    notes: str
+    username: str | None = None
+    created_at: datetime
 
 
 class StockMovementOut(ORMModel):
@@ -359,8 +443,10 @@ class StockMovementOut(ORMModel):
     reference_type: str
     reference_id: int | None = None
     quantity_change: int
+    damaged_quantity: int = 0
     balance_after: int
     unit_cost: Decimal
+    reason: str = ""
     notes: str
     username: str | None = None
     created_at: datetime
@@ -468,12 +554,14 @@ class PurchaseOrderCreate(BaseModel):
 
 class PurchaseOrderReceiveItem(BaseModel):
     item_id: int
-    quantity_to_receive: int = Field(gt=0)
+    quantity_to_receive: int = Field(default=0, ge=0)
+    quantity_damaged: int = Field(default=0, ge=0)
 
 
 class PurchaseOrderReceiveRequest(BaseModel):
     items: list[PurchaseOrderReceiveItem] | None = None
     record_expense: bool = False
+    notes: str = ""
 
 
 class PurchaseOrderItemOut(BaseModel):
@@ -483,6 +571,7 @@ class PurchaseOrderItemOut(BaseModel):
     product_name: str
     quantity_ordered: int
     quantity_received: int
+    quantity_damaged: int = 0
     unit_cost: Decimal
     line_total: Decimal
 
@@ -495,6 +584,7 @@ class PurchaseOrderOut(ORMModel):
     warehouse_id: int
     warehouse_name: str
     status: str
+    delivery_condition: str = "pending"
     order_date: date
     expected_date: date | None = None
     received_date: date | None = None
@@ -503,6 +593,7 @@ class PurchaseOrderOut(ORMModel):
     shipping_cost: Decimal
     total_amount: Decimal
     notes: str
+    receive_notes: str = ""
     created_at: datetime
     items: list[PurchaseOrderItemOut] = []
 
@@ -578,6 +669,8 @@ class SalesOrderCreate(BaseModel):
 
 class SalesOrderStatusUpdate(BaseModel):
     status: Literal["draft", "confirmed", "packed", "shipped", "delivered", "cancelled"]
+    restock_condition: Literal["resell", "damaged_discard"] = "resell"
+    notes: str = ""
 
 
 class SalesOrderPaymentUpdate(BaseModel):

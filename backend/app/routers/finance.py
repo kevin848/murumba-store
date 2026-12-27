@@ -17,6 +17,7 @@ from app.models import (
     PurchaseOrder,
     SalesOrder,
     SalesOrderItem,
+    StockAdjustment,
     StockMovement,
     Supplier,
     User,
@@ -157,6 +158,8 @@ def get_dashboard(
 
     total_skus = len(products)
     total_units = 0
+    in_stock_count = 0
+    out_of_stock_count = 0
     inventory_cost_value = Decimal("0.00")
     inventory_wholesale_value = Decimal("0.00")
     low_stock_items = []
@@ -177,17 +180,40 @@ def get_dashboard(
         category_stock[cat_name]["units"] += on_hand
         category_stock[cat_name]["value"] = round(category_stock[cat_name]["value"] + float(cost_val), 2)
 
-        if avail <= p.reorder_level:
+        if avail <= 0:
+            out_of_stock_count += 1
             low_stock_items.append(
                 {
                     "id": p.id,
                     "sku": p.sku,
                     "name": p.name,
+                    "image_url": p.image_url,
+                    "unit_of_measure": p.unit_of_measure,
                     "available": avail,
                     "reorder_level": p.reorder_level,
                     "reorder_quantity": p.reorder_quantity,
+                    "stock_status": "out_of_stock",
                 }
             )
+        elif avail <= p.reorder_level:
+            low_stock_items.append(
+                {
+                    "id": p.id,
+                    "sku": p.sku,
+                    "name": p.name,
+                    "image_url": p.image_url,
+                    "unit_of_measure": p.unit_of_measure,
+                    "available": avail,
+                    "reorder_level": p.reorder_level,
+                    "reorder_quantity": p.reorder_quantity,
+                    "stock_status": "low_stock",
+                }
+            )
+        else:
+            in_stock_count += 1
+
+    # Sort out-of-stock items first so urgent items appear at the top
+    low_stock_items.sort(key=lambda item: (0 if item["stock_status"] == "out_of_stock" else 1, item["available"]))
 
     active_pos = db.scalar(
         select(func.count(PurchaseOrder.id)).where(PurchaseOrder.status.in_(["ordered", "partial"]))
@@ -237,6 +263,7 @@ def get_dashboard(
     }
 
     sales_by_cat: dict[str, dict] = defaultdict(lambda: {"category": "", "units": 0, "amount": 0.0})
+    product_sales: dict[int, dict] = defaultdict(lambda: {"units_sold": 0, "revenue": 0.0})
     sales_units_total = 0
     for so in sales_orders:
         so_units = sum(it.quantity for it in so.items)
@@ -252,10 +279,55 @@ def get_dashboard(
             cat_name = it.product.category.name if (it.product and it.product.category) else "Uncategorized"
             sales_by_cat[cat_name]["category"] = cat_name
             sales_by_cat[cat_name]["units"] += it.quantity
+            product_sales[it.product_id]["units_sold"] += it.quantity
             if is_privileged:
                 sales_by_cat[cat_name]["amount"] = round(
                     sales_by_cat[cat_name]["amount"] + float(it.line_total), 2
                 )
+                product_sales[it.product_id]["revenue"] = round(
+                    product_sales[it.product_id]["revenue"] + float(it.line_total), 2
+                )
+
+    product_perf = []
+    for p in products:
+        on_hand = sum(s.quantity_on_hand for s in p.stock_entries)
+        stats = product_sales.get(p.id, {"units_sold": 0, "revenue": 0.0})
+        product_perf.append(
+            {
+                "id": p.id,
+                "sku": p.sku,
+                "name": p.name,
+                "image_url": p.image_url,
+                "unit_of_measure": p.unit_of_measure,
+                "on_hand": on_hand,
+                "units_sold": stats["units_sold"],
+                "revenue": stats["revenue"] if is_privileged else None,
+                "stock_value": round(float(Decimal(on_hand) * p.cost_price), 2) if is_privileged else None,
+            }
+        )
+
+    top_selling_products = [
+        item for item in sorted(product_perf, key=lambda x: x["units_sold"], reverse=True) if item["units_sold"] > 0
+    ][:6]
+    slow_moving_products = [
+        item for item in sorted(product_perf, key=lambda x: (x["units_sold"], -x["on_hand"])) if item["on_hand"] > 0
+    ][:6]
+
+    pending_adj_stmt = (
+        select(StockAdjustment)
+        .options(
+            joinedload(StockAdjustment.product),
+            joinedload(StockAdjustment.warehouse),
+            joinedload(StockAdjustment.requested_by),
+        )
+        .where(StockAdjustment.status == "pending")
+        .order_by(StockAdjustment.created_at.desc(), StockAdjustment.id.desc())
+    )
+    if not is_privileged:
+        pending_adj_stmt = pending_adj_stmt.where(StockAdjustment.requested_by_user_id == current_user.id)
+    pending_adj_rows = list(db.scalars(pending_adj_stmt))
+
+    damaged_units_logged = db.scalar(select(func.coalesce(func.sum(StockMovement.damaged_quantity), 0))) or 0
 
     all_movements = list(db.scalars(select(StockMovement)))
     stock_in_total = 0
@@ -311,7 +383,11 @@ def get_dashboard(
             "total_skus": total_skus,
             "total_units": total_units,
             "active_warehouses": len(warehouses),
+            "in_stock_count": in_stock_count,
             "low_stock_count": len(low_stock_items),
+            "out_of_stock_count": out_of_stock_count,
+            "pending_adjustments_count": len(pending_adj_rows),
+            "damaged_units_logged": int(damaged_units_logged),
             "pending_purchase_orders": active_pos,
             "open_sales_orders": open_sos,
             "total_suppliers": db.scalar(select(func.count(Supplier.id))) or 0,
@@ -324,6 +400,24 @@ def get_dashboard(
             "total_expenses": float(Decimal(total_expenses).quantize(Decimal("0.01"))) if is_privileged else None,
         },
         "low_stock_items": low_stock_items[:8],
+        "top_selling_products": top_selling_products,
+        "slow_moving_products": slow_moving_products,
+        "pending_adjustments": [
+            {
+                "id": a.id,
+                "adjustment_number": a.adjustment_number,
+                "product_sku": a.product.sku if a.product else "",
+                "product_name": a.product.name if a.product else "",
+                "warehouse_name": a.warehouse.name if a.warehouse else "",
+                "expected_qty": a.expected_qty,
+                "counted_qty": a.counted_qty,
+                "quantity_change": a.quantity_change,
+                "reason": a.reason,
+                "requested_by": a.requested_by.username if a.requested_by else "system",
+                "created_at": a.created_at,
+            }
+            for a in pending_adj_rows[:5]
+        ],
         "category_breakdown": list(category_stock.values()),
         "warehouse_utilization": list(wh_summary.values()),
         "daily_flow": list(daily_map.values()),
@@ -351,7 +445,9 @@ def get_dashboard(
                 "product_name": m.product.name if m.product else "",
                 "warehouse_name": m.warehouse.name if m.warehouse else "",
                 "quantity_change": m.quantity_change,
+                "damaged_quantity": m.damaged_quantity,
                 "balance_after": m.balance_after,
+                "reason": m.reason,
                 "created_at": m.created_at,
             }
             for m in recent_movements
