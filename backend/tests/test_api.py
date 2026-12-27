@@ -11,18 +11,8 @@ from app.main import app
 from app.routers import auth as auth_router
 from app.seed import seed_database
 
-sent_login_codes: dict[str, str] = {}
-
-
 @pytest.fixture()
-def client(monkeypatch):
-    sent_login_codes.clear()
-    monkeypatch.setattr(auth_router, "email_delivery_configured", lambda: True)
-    monkeypatch.setattr(
-        auth_router,
-        "send_login_otp_email",
-        lambda email, code: sent_login_codes.__setitem__(email, code),
-    )
+def client():
     engine = create_engine(
         "sqlite:///:memory:",
         connect_args={"check_same_thread": False},
@@ -49,51 +39,27 @@ def client(monkeypatch):
 
 def _login(client: TestClient, username: str, password: str) -> dict[str, str]:
     resp = client.post("/api/auth/login", json={"username": username, "password": password})
-    assert resp.status_code == 202, resp.text
-    email = {
-        "admin": "admin@murumbawholesale.com",
-        "manager": "manager@murumbawholesale.com",
-        "staff": "staff@murumbawholesale.com",
-    }[username]
-    verified = client.post(
-        "/api/auth/login/verify-otp",
-        json={
-            "challenge_token": resp.json()["challenge_token"],
-            "code": sent_login_codes[email],
-        },
-    )
-    assert verified.status_code == 200, verified.text
-    token = verified.json()["access_token"]
+    assert resp.status_code == 200, resp.text
+    token = resp.json()["access_token"]
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_login_requires_one_time_email_otp(client: TestClient):
+def test_login_password_only_returns_token(client: TestClient):
+    invalid = client.post(
+        "/api/auth/login",
+        json={"username": "admin", "password": "wrongpassword"},
+    )
+    assert invalid.status_code == 401
+
     response = client.post(
         "/api/auth/login",
         json={"username": "admin", "password": "admin123"},
     )
-    assert response.status_code == 202
-    assert response.json()["otp_required"] is True
-    assert "access_token" not in response.json()
-    assert response.json()["destination"] == "a***@murumbawholesale.com"
-
-    challenge_token = response.json()["challenge_token"]
-    code = sent_login_codes["admin@murumbawholesale.com"]
-    invalid = client.post(
-        "/api/auth/login/verify-otp",
-        json={"challenge_token": challenge_token, "code": "000000" if code != "000000" else "000001"},
-    )
-    assert invalid.status_code == 401
-
-    verified = client.post(
-        "/api/auth/login/verify-otp",
-        json={"challenge_token": challenge_token, "code": code},
-    )
-    assert verified.status_code == 200
-    assert client.post(
-        "/api/auth/login/verify-otp",
-        json={"challenge_token": challenge_token, "code": code},
-    ).status_code == 401
+    assert response.status_code == 200
+    body = response.json()
+    assert "access_token" in body
+    assert "otp_required" not in body
+    assert body["user"]["username"] == "admin"
 
 
 def test_rbac_and_auth(client: TestClient):
@@ -155,15 +121,8 @@ def test_forgot_password_resets_password_and_rejects_reuse(client: TestClient, m
         "/api/auth/login",
         json={"username": "admin", "password": "newadmin123"},
     )
-    assert login_response.status_code == 202
-    verify_response = client.post(
-        "/api/auth/login/verify-otp",
-        json={
-            "challenge_token": login_response.json()["challenge_token"],
-            "code": sent_login_codes["admin@murumbawholesale.com"],
-        },
-    )
-    assert verify_response.status_code == 200
+    assert login_response.status_code == 200
+    assert "access_token" in login_response.json()
     assert client.post(
         "/api/auth/password/reset",
         json={"token": token, "new_password": "anotherpass123"},
@@ -367,15 +326,9 @@ def test_clean_initial_company_setup():
     app.dependency_overrides.clear()
 
 
-def _password_login(client: TestClient, username: str, password: str) -> dict[str, str]:
-    resp = client.post("/api/auth/login", json={"username": username, "password": password})
-    assert resp.status_code == 200, resp.text
-    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
-
-
 def test_five_stage_core_workflow(client: TestClient):
-    mgr_headers = _password_login(client, "manager", "manager123")
-    staff_headers = _password_login(client, "staff", "staff123")
+    mgr_headers = _login(client, "manager", "manager123")
+    staff_headers = _login(client, "staff", "staff123")
 
     # 1. Catalog: photo URL + traffic-light stock_status
     prod_resp = client.post(

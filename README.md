@@ -22,7 +22,7 @@ Copy `backend/.env.example` to `backend/.env` and set your PostgreSQL credential
 DATABASE_URL=postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/murumba_stock
 ```
 
-Sign-in now requires a six-digit email verification code, and **Forgot password?** uses the same mail settings. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_FROM_EMAIL` in `backend/.env`. Use port `465` for implicit SSL or `587` for STARTTLS, and set `FRONTEND_URL` to the address users open in their browser. Sign-in codes expire after 5 minutes; reset links expire after 30 minutes. Rerun `init_db.py` after updating the application to create the OTP challenge table.
+Sign-in uses username and password directly. **Forgot password?** sends reset links via Brevo (`BREVO_API_KEY`) or SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_FROM_EMAIL` in `backend/.env`). Use port `465` for implicit SSL or `587` for STARTTLS, and set `FRONTEND_URL` to the address users open in their browser. Reset links expire after 30 minutes.
 
 Initialize the PostgreSQL database (`murumba_stock`), create all tables (also provided in `backend/schema.sql`), and seed initial data:
 
