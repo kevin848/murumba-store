@@ -318,6 +318,8 @@ button, input, select, textarea {
   border-radius: 8px;
   border: 1px solid transparent;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
 }
@@ -421,6 +423,25 @@ button, input, select, textarea {
   padding: 10px 12px;
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
+  overflow-wrap: break-word;
+}
+
+.table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.table td.text-right {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.table td.cell-item {
+  min-width: 190px;
+}
+
+.table td.cell-code {
+  min-width: 130px;
+  max-width: 190px;
   overflow-wrap: anywhere;
 }
 

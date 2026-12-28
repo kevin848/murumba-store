@@ -468,7 +468,7 @@ export function InventoryPage({
                     const st = getProductStockStatus(p)
                     return (
                       <tr key={p.id}>
-                        <td>
+                        <td className="cell-item">
                           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                             {p.image_url ? (
                               <img
@@ -509,7 +509,7 @@ export function InventoryPage({
                             </div>
                           </div>
                         </td>
-                        <td>
+                        <td className="cell-code">
                           <div className="mono" style={{ fontWeight: 600 }}>{p.sku}</div>
                           {p.barcode && <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{p.barcode}</div>}
                         </td>
