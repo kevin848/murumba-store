@@ -27,8 +27,8 @@ class CompanyProfile(Base):
     __tablename__ = "company_profile"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
-    name: Mapped[str] = mapped_column(String(150), nullable=False, default="Murumba Company Ltd")
-    legal_name: Mapped[str] = mapped_column(String(200), nullable=False, default="Murumba Company Limited")
+    name: Mapped[str] = mapped_column(String(150), nullable=False, default="Murumba's Company Ltd")
+    legal_name: Mapped[str] = mapped_column(String(200), nullable=False, default="Murumba's Company Limited")
     tax_id: Mapped[str] = mapped_column(String(60), nullable=False, default="TIN-904821-WH")
     email: Mapped[str] = mapped_column(String(150), nullable=False, default="operations@murumbawholesale.com")
     phone: Mapped[str] = mapped_column(String(50), nullable=False, default="+1 (555) 234-8900")

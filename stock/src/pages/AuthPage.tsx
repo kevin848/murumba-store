@@ -109,9 +109,9 @@ export function AuthPage({
   }
 
   const needsSetup = setupStatus?.needs_setup ?? false
-  const brandName = setupStatus?.company_name && setupStatus.company_name !== 'Murumba Company Ltd'
+  const brandName = setupStatus?.company_name && setupStatus.company_name !== "Murumba's Company Ltd"
     ? setupStatus.company_name
-    : 'Murumba Company Ltd'
+    : "Murumba's Company Ltd"
 
   const requestPasswordReset = async () => {
     setRecoveryBusy(true)

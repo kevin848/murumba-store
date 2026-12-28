@@ -100,8 +100,8 @@ def send_email(email: str, subject: str, body: str) -> None:
 def send_password_reset_email(email: str, reset_url: str) -> None:
     send_email(
         email,
-        "Reset your Murumba Company Ltd password",
-        "A password reset was requested for your Murumba Company Ltd account. "
+        "Reset your Murumba's Company Ltd password",
+        "A password reset was requested for your Murumba's Company Ltd account. "
         f"Use this link within 30 minutes to choose a new password:\n\n{reset_url}\n\n"
         "If you did not request this, you can ignore this email.",
     )
@@ -110,7 +110,7 @@ def send_password_reset_email(email: str, reset_url: str) -> None:
 def send_login_otp_email(email: str, code: str) -> None:
     send_email(
         email,
-        "Your Murumba Company Ltd sign-in code",
+        "Your Murumba's Company Ltd sign-in code",
         f"Your sign-in verification code is {code}. It expires in 5 minutes. "
         "If you did not try to sign in, you can ignore this email.",
     )
@@ -132,7 +132,7 @@ def get_setup_status(db: Session = Depends(get_db)):
     profile = db.get(CompanyProfile, 1)
     return SetupStatusOut(
         needs_setup=(user_count == 0),
-        company_name=profile.name if profile else "Murumba Company Ltd",
+        company_name=profile.name if profile else "Murumba's Company Ltd",
         counts={
             "skus": db.scalar(select(func.count(Product.id))) or 0,
             "warehouses": db.scalar(select(func.count(Warehouse.id))) or 0,

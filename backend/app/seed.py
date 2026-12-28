@@ -36,8 +36,8 @@ def seed_database(db: Session) -> bool:
     # 1. Company Profile
     company = CompanyProfile(
         id=1,
-        name="Murumba Company Ltd",
-        legal_name="Murumba Company Limited",
+        name="Murumba's Company Ltd",
+        legal_name="Murumba's Company Limited",
         tax_id="TIN-904821-WH",
         email="operations@murumbawholesale.com",
         phone="+1 (555) 234-8900",
@@ -512,7 +512,7 @@ def seed_database(db: Session) -> bool:
         action="SYSTEM_SEED",
         entity_type="system",
         entity_id="init",
-        summary="Initialized Murumba Company Ltd database with demo operational data",
+        summary="Initialized Murumba's Company Ltd database with demo operational data",
     )
 
     db.commit()

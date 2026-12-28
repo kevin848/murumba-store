@@ -23,7 +23,7 @@ async def lifespan(_: FastAPI):
 settings = get_settings()
 
 app = FastAPI(
-    title="Murumba Company Ltd API",
+    title="Murumba's Company Ltd API",
     version="1.0.0",
     lifespan=lifespan,
 )

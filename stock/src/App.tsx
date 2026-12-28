@@ -330,7 +330,7 @@ export function App() {
         <div className="brand-box">
           <BrandMark className="brand-mark brand-mark-sidebar" />
           <div>
-            <div className="brand-title">{company?.name || 'Murumba Company Ltd'}</div>
+            <div className="brand-title">{company?.name || "Murumba's Company Ltd"}</div>
             <div className="brand-sub">Wholesale &amp; Distribution</div>
           </div>
         </div>
@@ -407,7 +407,7 @@ export function App() {
           <div className="topbar-title">
             <h2 style={{ fontSize: 17 }}>{pageTitle}</h2>
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              {company?.name || 'Murumba Company Ltd'}
+              {company?.name || "Murumba's Company Ltd"}
             </div>
           </div>
           <div className="topbar-actions">

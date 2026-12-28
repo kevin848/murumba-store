@@ -891,7 +891,7 @@ export function SalesPage({
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, borderBottom: '1px solid var(--border)', paddingBottom: 12 }}>
               <div>
-                <h2 style={{ fontSize: 18 }}>{company?.name || 'Murumba Company Ltd'}</h2>
+                <h2 style={{ fontSize: 18 }}>{company?.name || "Murumba's Company Ltd"}</h2>
                 <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{company?.address}</div>
                 <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>Tax ID: {company?.tax_id} · {company?.email}</div>
               </div>

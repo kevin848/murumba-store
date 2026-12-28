@@ -133,7 +133,7 @@ def test_setup_rejects_tax_rate_outside_percentage_range(client: TestClient):
     response = client.post(
         "/api/auth/setup",
         json={
-            "company_name": "Murumba Company Ltd",
+            "company_name": "Murumba's Company Ltd",
             "admin_full_name": "Setup Admin",
             "admin_username": "setupadmin",
             "admin_email": "setup@example.com",
