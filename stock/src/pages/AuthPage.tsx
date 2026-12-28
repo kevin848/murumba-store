@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import {
   AlertCircle,
   ArrowRight,
@@ -87,26 +87,6 @@ export function AuthPage({
   const [adminUsername, setAdminUsername] = useState('')
   const [adminEmail, setAdminEmail] = useState('')
   const [adminPassword, setAdminPassword] = useState('')
-  const cardRef = useRef<HTMLDivElement>(null)
-
-  const handleCardTilt = (event: React.MouseEvent<HTMLDivElement>) => {
-    const card = cardRef.current
-    if (!card || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const rect = card.getBoundingClientRect()
-    const px = (event.clientX - rect.left) / rect.width - 0.5
-    const py = (event.clientY - rect.top) / rect.height - 0.5
-    card.style.setProperty('--rx', `${(-py * 5).toFixed(2)}deg`)
-    card.style.setProperty('--ry', `${(px * 7).toFixed(2)}deg`)
-    card.style.setProperty('--mx', `${((px + 0.5) * 100).toFixed(1)}%`)
-    card.style.setProperty('--my', `${((py + 0.5) * 100).toFixed(1)}%`)
-  }
-
-  const resetCardTilt = () => {
-    const card = cardRef.current
-    if (!card) return
-    card.style.setProperty('--rx', '0deg')
-    card.style.setProperty('--ry', '0deg')
-  }
 
   const needsSetup = setupStatus?.needs_setup ?? false
   const brandName = setupStatus?.company_name && setupStatus.company_name !== "Murumba's Company Ltd"
@@ -208,14 +188,8 @@ export function AuthPage({
           <span className="auth-secure-label"><LockKeyhole size={14} /> Secure sign in</span>
         </div>
 
-        <div
-          ref={cardRef}
-          className="auth-card"
-          onMouseMove={handleCardTilt}
-          onMouseLeave={resetCardTilt}
-        >
+        <div className="auth-card">
           <div className="auth-card-surface">
-            <div className="auth-card-glare" aria-hidden="true" />
             <div className="auth-card-heading auth-anim" style={{ '--anim-delay': '120ms' } as React.CSSProperties}>
               <div className="auth-card-icon"><KeyRound size={20} /></div>
               <div className="auth-card-kicker">WELCOME TO {brandName.toUpperCase()}</div>

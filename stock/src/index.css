@@ -1752,42 +1752,10 @@ button, input, select, textarea {
   max-width: 452px;
   margin: auto;
   padding: 28px 0;
-  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
-  transition: transform 0.18s ease-out;
-  will-change: transform;
 }
 
 .auth-card-surface {
   position: relative;
-}
-
-.auth-card-glare {
-  position: absolute;
-  inset: 0;
-  border-radius: 20px;
-  background: radial-gradient(
-    460px circle at var(--mx, 50%) var(--my, 40%),
-    rgba(13, 148, 136, 0.09),
-    rgba(13, 148, 136, 0.03) 42%,
-    transparent 62%
-  );
-  opacity: 0;
-  transition: opacity 0.3s ease;
-  pointer-events: none;
-}
-
-.auth-card:hover .auth-card-glare {
-  opacity: 1;
-}
-
-@media (hover: none), (prefers-reduced-motion: reduce) {
-  .auth-card {
-    transform: none;
-    transition: none;
-  }
-  .auth-card-glare {
-    display: none;
-  }
 }
 
 .auth-card-surface {
