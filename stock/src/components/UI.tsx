@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { X } from 'lucide-react'
+import { useState, type InputHTMLAttributes, type ReactNode } from 'react'
+import { Eye, EyeOff, X } from 'lucide-react'
 
 export function Badge({
   children,
@@ -30,6 +30,28 @@ export function StatCard({
       </div>
       <div className="stat-value">{value}</div>
       {sub && <div className="stat-sub">{sub}</div>}
+    </div>
+  )
+}
+
+export function PasswordInput({
+  className = 'input',
+  ...props
+}: InputHTMLAttributes<HTMLInputElement>) {
+  const [visible, setVisible] = useState(false)
+  return (
+    <div className="password-input-wrap">
+      <input {...props} type={visible ? 'text' : 'password'} className={className} />
+      <button
+        type="button"
+        className="password-input-toggle"
+        onClick={() => setVisible((v) => !v)}
+        aria-label={visible ? 'Hide password' : 'Show password'}
+        title={visible ? 'Hide password' : 'Show password'}
+        tabIndex={-1}
+      >
+        {visible ? <EyeOff size={16} /> : <Eye size={16} />}
+      </button>
     </div>
   )
 }

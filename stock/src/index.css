@@ -2244,3 +2244,34 @@ button, input, select, textarea {
     flex-direction: column-reverse;
   }
 }
+
+.password-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-input-wrap .input {
+  width: 100%;
+  padding-right: 42px;
+}
+
+.password-input-toggle {
+  position: absolute;
+  right: 6px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.password-input-toggle:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}

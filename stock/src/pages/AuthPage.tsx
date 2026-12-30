@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import { apiRequest } from '../api'
 import { BrandMark } from '../components/BrandMark'
-import { Modal } from '../components/UI'
+import { Modal, PasswordInput } from '../components/UI'
 import type { SetupStatus } from '../types'
 
 export interface InitialSetupPayload {
@@ -409,10 +409,8 @@ export function AuthPage({
         >
           <div className="form-group">
             <label className="form-label" htmlFor="new-password">New password (min 6 characters)</label>
-            <input
+            <PasswordInput
               id="new-password"
-              className="input"
-              type="password"
               autoComplete="new-password"
               minLength={6}
               value={newPassword}
@@ -506,7 +504,7 @@ export function AuthPage({
             </div>
             <div className="form-group">
               <label className="form-label" htmlFor="setup-admin-password">Password (min 6 chars) *</label>
-              <input id="setup-admin-password" className="input" type="password" required minLength={6} value={adminPassword} onChange={(event) => setAdminPassword(event.target.value)} />
+              <PasswordInput id="setup-admin-password" required minLength={6} value={adminPassword} onChange={(event) => setAdminPassword(event.target.value)} />
             </div>
           </div>
 

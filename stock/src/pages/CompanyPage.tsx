@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Plus, Save, ShieldCheck } from 'lucide-react'
 import { apiRequest, formatMoney, statusTone } from '../api'
-import { Badge, Modal } from '../components/UI'
+import { Badge, Modal, PasswordInput } from '../components/UI'
 import type { AuditLog, CompanyProfile, Department, Employee, User, UserRole } from '../types'
 
 export function CompanyPage({
@@ -541,7 +541,7 @@ export function CompanyPage({
           </div>
           <div className="form-group">
             <label className="form-label">Initial Password</label>
-            <input className="input" type="password" value={uPassword} onChange={(e) => setUPassword(e.target.value)} />
+            <PasswordInput value={uPassword} onChange={(e) => setUPassword(e.target.value)} />
           </div>
           <div className="form-group">
             <label className="form-label">Link Employee Record (Optional)</label>

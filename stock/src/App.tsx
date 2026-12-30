@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import { apiRequest, getToken, setToken } from './api'
 import { BrandMark } from './components/BrandMark'
-import { Badge, Modal } from './components/UI'
+import { Badge, Modal, PasswordInput } from './components/UI'
 import { CompanyPage } from './pages/CompanyPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { FinancePage } from './pages/FinancePage'
@@ -619,9 +619,7 @@ export function App() {
           {pwSuccess && <div className="alert-success">{pwSuccess}</div>}
           <div>
             <label className="form-label">Current Password</label>
-            <input
-              className="input"
-              type="password"
+            <PasswordInput
               autoComplete="current-password"
               value={pwCurrent}
               onChange={(e) => setPwCurrent(e.target.value)}
@@ -629,9 +627,7 @@ export function App() {
           </div>
           <div>
             <label className="form-label">New Password</label>
-            <input
-              className="input"
-              type="password"
+            <PasswordInput
               autoComplete="new-password"
               value={pwNew}
               onChange={(e) => setPwNew(e.target.value)}
@@ -639,9 +635,7 @@ export function App() {
           </div>
           <div>
             <label className="form-label">Confirm New Password</label>
-            <input
-              className="input"
-              type="password"
+            <PasswordInput
               autoComplete="new-password"
               value={pwConfirm}
               onChange={(e) => setPwConfirm(e.target.value)}
