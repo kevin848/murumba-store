@@ -5,7 +5,13 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import AuditLog, StockMovement, User, WarehouseStock
+from app.models import AuditLog, CompanyProfile, StockMovement, User, WarehouseStock
+
+
+def get_company_currency(db: Session) -> str:
+    """Return the configured company currency code, defaulting to USD."""
+    currency = db.scalar(select(CompanyProfile.currency).limit(1))
+    return currency or "USD"
 
 
 def log_audit(

@@ -135,12 +135,24 @@ export function WarehousesPage({
   }
 
   const handleDeleteBin = async (warehouseId: number, binId: number) => {
+    if (!window.confirm('Delete this storage bin?')) return
     setError('')
     try {
       await apiRequest(`/api/warehouses/${warehouseId}/bins/${binId}`, { method: 'DELETE' })
       await onReload()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete bin')
+    }
+  }
+
+  const handleDeleteWarehouse = async (w: Warehouse) => {
+    if (!window.confirm(`Delete warehouse "${w.name}" (${w.code})?`)) return
+    setError('')
+    try {
+      await apiRequest(`/api/warehouses/${w.id}`, { method: 'DELETE' })
+      await onReload()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete warehouse')
     }
   }
 
@@ -258,6 +270,11 @@ export function WarehousesPage({
                     {canManage && (
                       <button type="button" className="btn btn-secondary btn-sm" onClick={() => openEditWh(w)} title="Edit warehouse">
                         <Edit3 size={12} />
+                      </button>
+                    )}
+                    {role === 'admin' && (
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleDeleteWarehouse(w)} title="Delete warehouse">
+                        <Trash2 size={12} />
                       </button>
                     )}
                   </div>

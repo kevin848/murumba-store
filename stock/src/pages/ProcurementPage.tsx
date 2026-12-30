@@ -106,8 +106,9 @@ export function ProcurementPage({
   }
 
   const openCreatePO = () => {
+    const activeWarehouses = warehouses.filter((w) => w.is_active)
     setPoSupplierId(suppliers[0] ? String(suppliers[0].id) : '')
-    setPoWarehouseId(warehouses[0] ? String(warehouses[0].id) : '')
+    setPoWarehouseId(activeWarehouses[0] ? String(activeWarehouses[0].id) : '')
     setPoOrderDate(new Date().toISOString().slice(0, 10))
     setPoExpectedDate('')
     setPoShipping('0')
@@ -184,6 +185,7 @@ export function ProcurementPage({
   }
 
   const handleDeleteSupplier = async (s: Supplier) => {
+    if (!window.confirm(`Delete supplier "${s.company_name}" (${s.code})?`)) return
     setError('')
     try {
       await apiRequest(`/api/suppliers/${s.id}`, { method: 'DELETE' })
@@ -632,7 +634,7 @@ export function ProcurementPage({
           <div className="form-group">
             <label className="form-label">Receiving Location</label>
             <select className="select" value={poWarehouseId} onChange={(e) => setPoWarehouseId(e.target.value)}>
-              {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name} ({w.code})</option>)}
+              {warehouses.filter((w) => w.is_active).map((w) => <option key={w.id} value={w.id}>{w.name} ({w.code})</option>)}
             </select>
           </div>
           <div className="form-group">
@@ -676,7 +678,9 @@ export function ProcurementPage({
           {poLines.map((line, idx) => (
             <div key={idx} className="line-grid cols-4">
               <select className="select" value={line.product_id} onChange={(e) => handleProductPick(idx, e.target.value)}>
-                {products.map((p) => <option key={p.id} value={p.id}>{p.sku} — {p.name}</option>)}
+                {products.filter((p) => p.is_active || String(p.id) === line.product_id).map((p) => (
+                  <option key={p.id} value={p.id}>{p.sku} — {p.name}{p.is_active ? '' : ' (inactive)'}</option>
+                ))}
               </select>
               <input
                 className="input"

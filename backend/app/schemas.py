@@ -732,6 +732,12 @@ class ExpenseCreate(BaseModel):
 
 
 class ExpenseUpdate(BaseModel):
+    category: Literal["rent", "utilities", "payroll", "logistics", "maintenance", "marketing", "procurement", "other"] | None = None
+    vendor_or_payee: str | None = None
+    department_id: int | None = None
+    warehouse_id: int | None = None
+    amount: Decimal | None = Field(default=None, ge=0)
+    payment_method: Literal["bank_transfer", "card", "cash", "check"] | None = None
     status: Literal["pending", "approved", "paid"] | None = None
     description: str | None = None
     reference_no: str | None = None

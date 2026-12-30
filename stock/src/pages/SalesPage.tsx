@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CreditCard, FileText, MinusCircle, Plus, Printer, RotateCcw, Trash2 } from 'lucide-react'
+import { CreditCard, Edit3, FileText, MinusCircle, Plus, Printer, RotateCcw, Trash2 } from 'lucide-react'
 import { apiRequest, formatMoney, reasonLabel, statusTone } from '../api'
 import { Badge, Modal } from '../components/UI'
 import type { CompanyProfile, Customer, Product, SalesOrder, StockReturn, UserRole, Warehouse } from '../types'
@@ -40,6 +40,7 @@ export function SalesPage({
 
   // Customer modal
   const [custOpen, setCustOpen] = useState(false)
+  const [editingCust, setEditingCust] = useState<Customer | null>(null)
   const [custCompany, setCustCompany] = useState('')
   const [custContact, setCustContact] = useState('')
   const [custEmail, setCustEmail] = useState('')
@@ -48,11 +49,15 @@ export function SalesPage({
   const [custTerms, setCustTerms] = useState('Net 30')
   const [custCredit, setCustCredit] = useState('30000')
   const [custAddress, setCustAddress] = useState('')
+  const [custStatus, setCustStatus] = useState<'active' | 'inactive'>('active')
 
   // Sales Order modal
   const [soOpen, setSoOpen] = useState(false)
   const [soCustId, setSoCustId] = useState(customers[0] ? String(customers[0].id) : '')
-  const [soWhId, setSoWhId] = useState(warehouses[0] ? String(warehouses[0].id) : '')
+  const [soWhId, setSoWhId] = useState(() => {
+    const active = warehouses.find((w) => w.is_active)
+    return active ? String(active.id) : ''
+  })
   const [soTaxRate, setSoTaxRate] = useState(String(company?.default_tax_rate ?? 8))
   const [soShipping, setSoShipping] = useState('50')
   const [soNotes, setSoNotes] = useState('')
@@ -115,31 +120,79 @@ export function SalesPage({
     setOutOpen(true)
   }
 
-  const handleCreateCustomer = async () => {
+  const openCreateCustomer = () => {
+    setEditingCust(null)
+    setCustCompany('')
+    setCustContact('')
+    setCustEmail('')
+    setCustPhone('')
+    setCustTier('wholesale')
+    setCustTerms('Net 30')
+    setCustCredit('30000')
+    setCustAddress('')
+    setCustStatus('active')
+    setError('')
+    setCustOpen(true)
+  }
+
+  const openEditCustomer = (c: Customer) => {
+    setEditingCust(c)
+    setCustCompany(c.company_name)
+    setCustContact(c.contact_person)
+    setCustEmail(c.email)
+    setCustPhone(c.phone)
+    setCustTier(c.customer_tier)
+    setCustTerms(c.payment_terms)
+    setCustCredit(String(c.credit_limit))
+    setCustAddress(c.billing_address)
+    setCustStatus(c.status)
+    setError('')
+    setCustOpen(true)
+  }
+
+  const handleSaveCustomer = async () => {
     setSaving(true)
     setError('')
     try {
-      await apiRequest('/api/customers', {
-        method: 'POST',
-        body: JSON.stringify({
-          company_name: custCompany,
-          contact_person: custContact,
-          email: custEmail,
-          phone: custPhone,
-          customer_tier: custTier,
-          payment_terms: custTerms,
-          credit_limit: Number(custCredit),
-          billing_address: custAddress,
-        }),
-      })
+      const payload = {
+        company_name: custCompany,
+        contact_person: custContact,
+        email: custEmail,
+        phone: custPhone,
+        customer_tier: custTier,
+        payment_terms: custTerms,
+        credit_limit: Number(custCredit),
+        billing_address: custAddress,
+        ...(editingCust ? { status: custStatus } : {}),
+      }
+      if (editingCust) {
+        await apiRequest(`/api/customers/${editingCust.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        })
+      } else {
+        await apiRequest('/api/customers', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        })
+      }
       setCustOpen(false)
-      setCustCompany('')
-      setCustContact('')
       await onReload()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create customer')
+      setError(err instanceof Error ? err.message : 'Failed to save customer')
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleDeleteCustomer = async (c: Customer) => {
+    if (!window.confirm(`Delete customer "${c.company_name}" (${c.code})?`)) return
+    setError('')
+    try {
+      await apiRequest(`/api/customers/${c.id}`, { method: 'DELETE' })
+      await onReload()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete customer')
     }
   }
 
@@ -352,7 +405,7 @@ export function SalesPage({
             <RotateCcw size={15} /> Record Return
           </button>
           {canManage && (
-            <button type="button" className="btn btn-secondary" onClick={() => setCustOpen(true)}>
+            <button type="button" className="btn btn-secondary" onClick={openCreateCustomer}>
               <Plus size={15} /> Customer
             </button>
           )}
@@ -510,6 +563,7 @@ export function SalesPage({
                   <th>Terms</th>
                   <th className="text-right">Credit Limit</th>
                   <th>Status</th>
+                  {canManage && <th className="text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody>
@@ -528,6 +582,20 @@ export function SalesPage({
                     <td>{c.payment_terms}</td>
                     <td className="text-right">{formatMoney(c.credit_limit, currency)}</td>
                     <td><Badge tone={statusTone(c.status)}>{c.status}</Badge></td>
+                    {canManage && (
+                      <td className="text-right">
+                        <div style={{ display: 'inline-flex', gap: 6 }}>
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => openEditCustomer(c)} title="Edit customer">
+                            <Edit3 size={12} />
+                          </button>
+                          {role === 'admin' && (
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleDeleteCustomer(c)} title="Delete customer">
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -580,7 +648,7 @@ export function SalesPage({
             <label className="form-label">Item</label>
             <select className="select" value={retProductId} onChange={(e) => setRetProductId(e.target.value)}>
               {products.map((p) => (
-                <option key={p.id} value={p.id}>{p.sku} — {p.name}</option>
+                <option key={p.id} value={p.id}>{p.sku} — {p.name}{p.is_active ? '' : ' (inactive)'}</option>
               ))}
             </select>
           </div>
@@ -617,7 +685,7 @@ export function SalesPage({
           <div className="form-group full">
             <label className="form-label">Item</label>
             <select className="select" value={outProductId} onChange={(e) => setOutProductId(e.target.value)}>
-              {products.map((p) => (
+              {products.filter((p) => p.is_active).map((p) => (
                 <option key={p.id} value={p.id}>{p.sku} — {p.name} (Available: {p.total_available})</option>
               ))}
             </select>
@@ -683,15 +751,15 @@ export function SalesPage({
         </div>
       </Modal>
 
-      {/* New Customer Modal */}
+      {/* Customer Modal */}
       <Modal
         open={custOpen}
-        title="Add Customer"
+        title={editingCust ? `Edit Customer (${editingCust.code})` : 'Add Customer'}
         onClose={() => setCustOpen(false)}
         footer={
           <>
             <button type="button" className="btn btn-secondary" onClick={() => setCustOpen(false)}>Cancel</button>
-            <button type="button" className="btn btn-primary" disabled={saving || !custCompany} onClick={handleCreateCustomer}>Save Customer</button>
+            <button type="button" className="btn btn-primary" disabled={saving || !custCompany} onClick={handleSaveCustomer}>Save Customer</button>
           </>
         }
       >
@@ -732,6 +800,15 @@ export function SalesPage({
             <label className="form-label">Billing &amp; Shipping Address</label>
             <input className="input" value={custAddress} onChange={(e) => setCustAddress(e.target.value)} />
           </div>
+          {editingCust && (
+            <div className="form-group">
+              <label className="form-label">Status</label>
+              <select className="select" value={custStatus} onChange={(e) => setCustStatus(e.target.value as 'active' | 'inactive')}>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select>
+            </div>
+          )}
         </div>
       </Modal>
 
@@ -760,7 +837,7 @@ export function SalesPage({
           <div className="form-group">
             <label className="form-label">Dispatch Location</label>
             <select className="select" value={soWhId} onChange={(e) => setSoWhId(e.target.value)}>
-              {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name} ({w.code})</option>)}
+              {warehouses.filter((w) => w.is_active).map((w) => <option key={w.id} value={w.id}>{w.name} ({w.code})</option>)}
             </select>
           </div>
           <div className="form-group">
@@ -797,9 +874,9 @@ export function SalesPage({
           {soLines.map((line, idx) => (
             <div key={idx} className="line-grid">
               <select className="select" value={line.product_id} onChange={(e) => pickProduct(idx, e.target.value)}>
-                {products.map((p) => (
+                {products.filter((p) => p.is_active || String(p.id) === line.product_id).map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.sku} — {p.name} (Avail: {p.total_available})
+                    {p.sku} — {p.name}{p.is_active ? '' : ' (inactive)'} (Avail: {p.total_available})
                   </option>
                 ))}
               </select>

@@ -457,6 +457,11 @@ button, input, select, textarea {
   font-family: ui-monospace, Consolas, monospace;
 }
 
+.table td.mono,
+.table td .mono {
+  overflow-wrap: anywhere;
+}
+
 /* Order/PO line-item grids inside modals */
 .line-grid {
   display: grid;

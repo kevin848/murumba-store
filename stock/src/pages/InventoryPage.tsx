@@ -86,6 +86,7 @@ export function InventoryPage({
   const [initWarehouseId, setInitWarehouseId] = useState<string>('')
   const [initBinId, setInitBinId] = useState<string>('')
   const [initQty, setInitQty] = useState('0')
+  const [prodActive, setProdActive] = useState(true)
 
   // Category modal
   const [catModalOpen, setCatModalOpen] = useState(false)
@@ -142,6 +143,7 @@ export function InventoryPage({
     setInitWarehouseId(warehouses[0] ? String(warehouses[0].id) : '')
     setInitBinId('')
     setInitQty('0')
+    setProdActive(true)
     setError('')
     setNotice('')
     setProdModalOpen(true)
@@ -162,6 +164,7 @@ export function InventoryPage({
     setRetailPrice(String(p.retail_price))
     setReorderLevel(String(p.reorder_level))
     setReorderQty(String(p.reorder_quantity))
+    setProdActive(p.is_active)
     setError('')
     setNotice('')
     setProdModalOpen(true)
@@ -199,6 +202,7 @@ export function InventoryPage({
             retail_price: Number(retailPrice),
             reorder_level: Number(reorderLevel),
             reorder_quantity: Number(reorderQty),
+            is_active: prodActive,
           }),
         })
       } else {
@@ -235,9 +239,16 @@ export function InventoryPage({
   }
 
   const handleDeleteProduct = async (p: Product) => {
+    if (!window.confirm(`Delete product "${p.name}" (${p.sku})?`)) return
     setError('')
+    setNotice('')
     try {
-      await apiRequest(`/api/products/${p.id}`, { method: 'DELETE' })
+      const res = await apiRequest<{ status: 'deleted' | 'deactivated'; name: string }>('/api/products/' + p.id, { method: 'DELETE' })
+      setNotice(
+        res.status === 'deactivated'
+          ? `${res.name} has order history, so it was deactivated instead of deleted. Re-activate it from Edit Item if needed.`
+          : `${res.name} deleted from catalog.`,
+      )
       await onReload()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete product')
@@ -502,7 +513,10 @@ export function InventoryPage({
                               </div>
                             )}
                             <div>
-                              <div style={{ fontWeight: 600 }}>{p.name}</div>
+                              <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
+                                {p.name}
+                                {!p.is_active && <Badge tone="neutral">Inactive</Badge>}
+                              </div>
                               <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                                 {p.unit_of_measure}{p.units_per_case > 1 ? ` (${p.units_per_case}/pack)` : ''} · Warn at ≤ {p.reorder_level}
                               </div>
@@ -556,7 +570,7 @@ export function InventoryPage({
                               </button>
                             )}
                             {role === 'admin' && (
-                              <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleDeleteProduct(p)} title="Delete item">
+                              <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleDeleteProduct(p)} title="Delete item (deactivates it if it has order history)">
                                 <Trash2 size={13} />
                               </button>
                             )}
@@ -869,6 +883,14 @@ export function InventoryPage({
             <label className="form-label">Description</label>
             <textarea className="textarea" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
           </div>
+          {editingProd && (
+            <div className="form-group full">
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+                <input type="checkbox" checked={prodActive} onChange={(e) => setProdActive(e.target.checked)} />
+                Active — available for new orders (uncheck to hide from pickers; order history is kept)
+              </label>
+            </div>
+          )}
         </div>
       </Modal>
 

@@ -224,6 +224,50 @@ def update_warehouse(
     return _serialize_warehouse(wh)
 
 
+@router.delete("/warehouses/{wh_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_warehouse(
+    wh_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("admin")),
+):
+    wh = db.get(Warehouse, wh_id)
+    if wh is None:
+        raise HTTPException(status_code=404, detail="Warehouse not found")
+    if (
+        db.scalar(select(PurchaseOrder.id).where(PurchaseOrder.warehouse_id == wh_id).limit(1)) is not None
+        or db.scalar(select(SalesOrder.id).where(SalesOrder.warehouse_id == wh_id).limit(1)) is not None
+        or db.scalar(
+            select(WarehouseTransfer.id)
+            .where((WarehouseTransfer.from_warehouse_id == wh_id) | (WarehouseTransfer.to_warehouse_id == wh_id))
+            .limit(1)
+        )
+        is not None
+        or db.scalar(
+            select(WarehouseStock.id)
+            .where(
+                WarehouseStock.warehouse_id == wh_id,
+                (WarehouseStock.quantity_on_hand > 0) | (WarehouseStock.quantity_reserved > 0),
+            )
+            .limit(1)
+        )
+        is not None
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Warehouse is referenced by orders, transfers, or active stock; mark it inactive instead of deleting.",
+        )
+    log_audit(
+        db,
+        user=current_user,
+        action="DELETE",
+        entity_type="warehouse",
+        entity_id=wh.id,
+        summary=f"Deleted warehouse {wh.code} - {wh.name}",
+    )
+    db.delete(wh)
+    db.commit()
+
+
 @router.post("/warehouses/{wh_id}/bins", response_model=StorageBinOut, status_code=status.HTTP_201_CREATED)
 def add_storage_bin(
     wh_id: int,
@@ -430,7 +474,7 @@ def update_product(
     return _serialize_product(prod)
 
 
-@router.delete("/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/products/{product_id}")
 def delete_product(
     product_id: int,
     db: Session = Depends(get_db),
@@ -439,15 +483,24 @@ def delete_product(
     prod = db.get(Product, product_id)
     if prod is None:
         raise HTTPException(status_code=404, detail="Product not found")
-    if (
+    referenced = (
         db.scalar(select(PurchaseOrderItem.id).where(PurchaseOrderItem.product_id == product_id).limit(1)) is not None
         or db.scalar(select(SalesOrderItem.id).where(SalesOrderItem.product_id == product_id).limit(1)) is not None
         or db.scalar(select(WarehouseTransferItem.id).where(WarehouseTransferItem.product_id == product_id).limit(1)) is not None
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="Product is referenced by orders or transfers; mark it inactive instead of deleting.",
-        )
+    )
+    if referenced:
+        if prod.is_active:
+            prod.is_active = False
+            log_audit(
+                db,
+                user=current_user,
+                action="UPDATE",
+                entity_type="product",
+                entity_id=prod.id,
+                summary=f"Deactivated product {prod.sku} - {prod.name} (referenced by orders or transfers)",
+            )
+            db.commit()
+        return {"status": "deactivated", "id": prod.id, "sku": prod.sku, "name": prod.name}
     log_audit(
         db,
         user=current_user,
@@ -458,6 +511,7 @@ def delete_product(
     )
     db.delete(prod)
     db.commit()
+    return {"status": "deleted", "id": prod.id, "sku": prod.sku, "name": prod.name}
 
 
 # --- Stock Adjustments (Physical Counts with Manager Approval), Stock Out & Returns ---

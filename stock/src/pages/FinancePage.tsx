@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Download, Plus } from 'lucide-react'
+import { Download, Edit3, Plus, Trash2 } from 'lucide-react'
 import { apiRequest, downloadCsv, formatMoney, statusTone } from '../api'
 import { Badge, Modal, StatCard } from '../components/UI'
 import type { Department, Expense, FinancialReport, Warehouse } from '../types'
@@ -21,45 +21,92 @@ export function FinancePage({
 }) {
   const [subTab, setSubTab] = useState<'pnl' | 'expenses'>('pnl')
   const [expOpen, setExpOpen] = useState(false)
+  const [editingExp, setEditingExp] = useState<Expense | null>(null)
   const [category, setCategory] = useState('logistics')
   const [vendor, setVendor] = useState('')
   const [amount, setAmount] = useState('')
   const [deptId, setDeptId] = useState('')
   const [whId, setWhId] = useState('')
   const [method, setMethod] = useState('bank_transfer')
+  const [expStatus, setExpStatus] = useState<'paid' | 'pending' | 'approved'>('paid')
   const [refNo, setRefNo] = useState('')
   const [desc, setDesc] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
-  const handleCreateExpense = async () => {
+  const openCreateExpense = () => {
+    setEditingExp(null)
+    setCategory('logistics')
+    setVendor('')
+    setAmount('')
+    setDeptId('')
+    setWhId('')
+    setMethod('bank_transfer')
+    setExpStatus('paid')
+    setRefNo('')
+    setDesc('')
+    setError('')
+    setExpOpen(true)
+  }
+
+  const openEditExpense = (e: Expense) => {
+    setEditingExp(e)
+    setCategory(e.category)
+    setVendor(e.vendor_or_payee)
+    setAmount(String(e.amount))
+    setDeptId(e.department_id ? String(e.department_id) : '')
+    setWhId(e.warehouse_id ? String(e.warehouse_id) : '')
+    setMethod(e.payment_method)
+    setExpStatus(e.status)
+    setRefNo(e.reference_no)
+    setDesc(e.description)
+    setError('')
+    setExpOpen(true)
+  }
+
+  const handleSaveExpense = async () => {
     setSaving(true)
     setError('')
     try {
-      await apiRequest('/api/expenses', {
-        method: 'POST',
-        body: JSON.stringify({
-          category,
-          vendor_or_payee: vendor,
-          amount: Number(amount),
-          department_id: deptId ? Number(deptId) : null,
-          warehouse_id: whId ? Number(whId) : null,
-          payment_method: method,
-          reference_no: refNo,
-          description: desc,
-          status: 'paid',
-        }),
-      })
+      const payload = {
+        category,
+        vendor_or_payee: vendor,
+        amount: Number(amount),
+        department_id: deptId ? Number(deptId) : null,
+        warehouse_id: whId ? Number(whId) : null,
+        payment_method: method,
+        reference_no: refNo,
+        description: desc,
+        status: expStatus,
+      }
+      if (editingExp) {
+        await apiRequest(`/api/expenses/${editingExp.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        })
+      } else {
+        await apiRequest('/api/expenses', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        })
+      }
       setExpOpen(false)
-      setVendor('')
-      setAmount('')
-      setRefNo('')
-      setDesc('')
       await onReload()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create expense')
+      setError(err instanceof Error ? err.message : 'Failed to save expense')
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleDeleteExpense = async (e: Expense) => {
+    if (!window.confirm(`Delete expense ${e.expense_number} (${e.vendor_or_payee})?`)) return
+    setError('')
+    try {
+      await apiRequest(`/api/expenses/${e.id}`, { method: 'DELETE' })
+      await onReload()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete expense')
     }
   }
 
@@ -111,7 +158,7 @@ export function FinancePage({
           <button type="button" className="btn btn-secondary" onClick={exportExpensesCsv}>
             <Download size={15} /> Export Expenses
           </button>
-          <button type="button" className="btn btn-primary" onClick={() => setExpOpen(true)}>
+          <button type="button" className="btn btn-primary" onClick={openCreateExpense}>
             <Plus size={15} /> Record Expense
           </button>
         </div>
@@ -252,11 +299,19 @@ export function FinancePage({
                     <td className="text-right" style={{ fontWeight: 600 }}>{formatMoney(e.amount, currency)}</td>
                     <td><Badge tone={statusTone(e.status)}>{e.status}</Badge></td>
                     <td className="text-right">
-                      {e.status !== 'paid' && (
-                        <button type="button" className="btn btn-primary btn-sm" onClick={() => handleMarkPaid(e.id)}>
-                          Mark Paid
+                      <div style={{ display: 'inline-flex', gap: 6 }}>
+                        {e.status !== 'paid' && (
+                          <button type="button" className="btn btn-primary btn-sm" onClick={() => handleMarkPaid(e.id)}>
+                            Mark Paid
+                          </button>
+                        )}
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => openEditExpense(e)} title="Edit expense">
+                          <Edit3 size={12} />
                         </button>
-                      )}
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleDeleteExpense(e)} title="Delete expense">
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -268,12 +323,12 @@ export function FinancePage({
 
       <Modal
         open={expOpen}
-        title="Record Company Expense"
+        title={editingExp ? `Edit Expense ${editingExp.expense_number}` : 'Record Company Expense'}
         onClose={() => setExpOpen(false)}
         footer={
           <>
             <button type="button" className="btn btn-secondary" onClick={() => setExpOpen(false)}>Cancel</button>
-            <button type="button" className="btn btn-primary" disabled={saving || !vendor || !amount} onClick={handleCreateExpense}>Save Expense</button>
+            <button type="button" className="btn btn-primary" disabled={saving || !vendor || !amount} onClick={handleSaveExpense}>Save Expense</button>
           </>
         }
       >
@@ -326,6 +381,16 @@ export function FinancePage({
             <label className="form-label">Reference / Receipt #</label>
             <input className="input" value={refNo} onChange={(e) => setRefNo(e.target.value)} />
           </div>
+          {editingExp && (
+            <div className="form-group">
+              <label className="form-label">Status</label>
+              <select className="select" value={expStatus} onChange={(e) => setExpStatus(e.target.value as 'paid' | 'pending' | 'approved')}>
+                <option value="paid">Paid</option>
+                <option value="pending">Pending</option>
+                <option value="approved">Approved</option>
+              </select>
+            </div>
+          )}
           <div className="form-group full">
             <label className="form-label">Description</label>
             <input className="input" value={desc} onChange={(e) => setDesc(e.target.value)} />

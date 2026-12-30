@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Plus, Save, ShieldCheck } from 'lucide-react'
+import { Edit3, Plus, Save, ShieldCheck, Trash2 } from 'lucide-react'
 import { apiRequest, formatMoney, statusTone } from '../api'
 import { Badge, Modal, PasswordInput } from '../components/UI'
 import type { AuditLog, CompanyProfile, Department, Employee, User, UserRole } from '../types'
@@ -34,15 +34,18 @@ export function CompanyPage({
 
   // Employee modal
   const [empOpen, setEmpOpen] = useState(false)
+  const [editingEmp, setEditingEmp] = useState<Employee | null>(null)
   const [empName, setEmpName] = useState('')
   const [empEmail, setEmpEmail] = useState('')
   const [empPhone, setEmpPhone] = useState('')
   const [empTitle, setEmpTitle] = useState('')
   const [empDeptId, setEmpDeptId] = useState(departments[0] ? String(departments[0].id) : '')
   const [empSalary, setEmpSalary] = useState('4500')
+  const [empStatus, setEmpStatus] = useState<'active' | 'on_leave' | 'terminated'>('active')
 
   // Department modal
   const [deptOpen, setDeptOpen] = useState(false)
+  const [editingDept, setEditingDept] = useState<Department | null>(null)
   const [deptCode, setDeptCode] = useState('')
   const [deptName, setDeptName] = useState('')
   const [deptDesc, setDeptDesc] = useState('')
@@ -67,55 +70,137 @@ export function CompanyPage({
   const [compCurrency, setCompCurrency] = useState(company?.currency || 'USD')
   const [compTaxRate, setCompTaxRate] = useState(String(company?.default_tax_rate ?? 8))
 
-  const handleCreateEmployee = async () => {
+  const openCreateEmployee = () => {
+    setEditingEmp(null)
+    setEmpName('')
+    setEmpEmail('')
+    setEmpPhone('')
+    setEmpTitle('')
+    setEmpDeptId(departments[0] ? String(departments[0].id) : '')
+    setEmpSalary('4500')
+    setEmpStatus('active')
+    setError('')
+    setEmpOpen(true)
+  }
+
+  const openEditEmployee = (e: Employee) => {
+    setEditingEmp(e)
+    setEmpName(e.full_name)
+    setEmpEmail(e.email)
+    setEmpPhone(e.phone)
+    setEmpTitle(e.job_title)
+    setEmpDeptId(e.department_id ? String(e.department_id) : '')
+    setEmpSalary(String(e.salary ?? 0))
+    setEmpStatus(e.status)
+    setError('')
+    setEmpOpen(true)
+  }
+
+  const handleSaveEmployee = async () => {
     setSaving(true)
     setError('')
     try {
-      await apiRequest('/api/employees', {
-        method: 'POST',
-        body: JSON.stringify({
-          full_name: empName,
-          email: empEmail,
-          phone: empPhone,
-          job_title: empTitle,
-          department_id: empDeptId ? Number(empDeptId) : null,
-          salary: Number(empSalary),
-        }),
-      })
+      const payload = {
+        full_name: empName,
+        email: empEmail,
+        phone: empPhone,
+        job_title: empTitle,
+        department_id: empDeptId ? Number(empDeptId) : null,
+        salary: Number(empSalary),
+        ...(editingEmp ? { status: empStatus } : {}),
+      }
+      if (editingEmp) {
+        await apiRequest(`/api/employees/${editingEmp.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        })
+      } else {
+        await apiRequest('/api/employees', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        })
+      }
       setEmpOpen(false)
-      setEmpName('')
-      setEmpEmail('')
-      setEmpTitle('')
       await onReload()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to add employee')
+      setError(err instanceof Error ? err.message : 'Failed to save employee')
     } finally {
       setSaving(false)
     }
   }
 
-  const handleCreateDepartment = async () => {
+  const handleDeleteEmployee = async (e: Employee) => {
+    if (!window.confirm(`Delete employee "${e.full_name}" (${e.employee_code})?`)) return
+    setError('')
+    try {
+      await apiRequest(`/api/employees/${e.id}`, { method: 'DELETE' })
+      await onReload()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete employee')
+    }
+  }
+
+  const openCreateDepartment = () => {
+    setEditingDept(null)
+    setDeptCode('')
+    setDeptName('')
+    setDeptDesc('')
+    setDeptBudget('25000')
+    setError('')
+    setDeptOpen(true)
+  }
+
+  const openEditDepartment = (d: Department) => {
+    setEditingDept(d)
+    setDeptCode(d.code)
+    setDeptName(d.name)
+    setDeptDesc(d.description)
+    setDeptBudget(String(d.budget))
+    setError('')
+    setDeptOpen(true)
+  }
+
+  const handleSaveDepartment = async () => {
     setSaving(true)
     setError('')
     try {
-      await apiRequest('/api/departments', {
-        method: 'POST',
-        body: JSON.stringify({
-          code: deptCode,
-          name: deptName,
-          description: deptDesc,
-          budget: Number(deptBudget),
-        }),
-      })
+      if (editingDept) {
+        await apiRequest(`/api/departments/${editingDept.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            name: deptName,
+            description: deptDesc,
+            budget: Number(deptBudget),
+          }),
+        })
+      } else {
+        await apiRequest('/api/departments', {
+          method: 'POST',
+          body: JSON.stringify({
+            code: deptCode,
+            name: deptName,
+            description: deptDesc,
+            budget: Number(deptBudget),
+          }),
+        })
+      }
       setDeptOpen(false)
-      setDeptCode('')
-      setDeptName('')
-      setDeptDesc('')
       await onReload()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to add department')
+      setError(err instanceof Error ? err.message : 'Failed to save department')
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleDeleteDepartment = async (d: Department) => {
+    if (!window.confirm(`Delete department "${d.name}" (${d.code})?`)) return
+    setError('')
+    try {
+      await apiRequest(`/api/departments/${d.id}`, { method: 'DELETE' })
+      await onReload()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete department')
     }
   }
 
@@ -220,12 +305,12 @@ export function CompanyPage({
 
         <div className="toolbar-left">
           {subTab === 'employees' && canManageTeam && (
-            <button type="button" className="btn btn-primary" onClick={() => setEmpOpen(true)}>
+            <button type="button" className="btn btn-primary" onClick={openCreateEmployee}>
               <Plus size={15} /> Add Employee
             </button>
           )}
           {subTab === 'departments' && canManageTeam && (
-            <button type="button" className="btn btn-primary" onClick={() => setDeptOpen(true)}>
+            <button type="button" className="btn btn-primary" onClick={openCreateDepartment}>
               <Plus size={15} /> Add Department
             </button>
           )}
@@ -251,6 +336,7 @@ export function CompanyPage({
                   <th>Hire Date</th>
                   {canManageTeam && <th className="text-right">Monthly Salary</th>}
                   <th>Status</th>
+                  {canManageTeam && <th className="text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody>
@@ -267,6 +353,20 @@ export function CompanyPage({
                     <td>{e.hire_date}</td>
                     {canManageTeam && <td className="text-right">{formatMoney(e.salary, currency)}</td>}
                     <td><Badge tone={statusTone(e.status)}>{e.status}</Badge></td>
+                    {canManageTeam && (
+                      <td className="text-right">
+                        <div style={{ display: 'inline-flex', gap: 6 }}>
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => openEditEmployee(e)} title="Edit employee">
+                            <Edit3 size={12} />
+                          </button>
+                          {isAdmin && (
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleDeleteEmployee(e)} title="Delete employee">
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -284,7 +384,19 @@ export function CompanyPage({
                   <div className="mono" style={{ fontSize: 12, color: 'var(--primary)', fontWeight: 700 }}>{d.code}</div>
                   <h3 className="card-title">{d.name}</h3>
                 </div>
-                <Badge tone="info">{d.employee_count} Staff</Badge>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Badge tone="info">{d.employee_count} Staff</Badge>
+                  {canManageTeam && (
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => openEditDepartment(d)} title="Edit department">
+                      <Edit3 size={12} />
+                    </button>
+                  )}
+                  {isAdmin && (
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleDeleteDepartment(d)} title="Delete department">
+                      <Trash2 size={12} />
+                    </button>
+                  )}
+                </div>
               </div>
               <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 10 }}>{d.description}</p>
               {canManageTeam && (
@@ -402,6 +514,7 @@ export function CompanyPage({
             <div className="form-group">
               <label className="form-label">Currency</label>
               <select className="select" value={compCurrency} onChange={(e) => setCompCurrency(e.target.value)}>
+                <option value="RWF">RWF</option>
                 <option value="USD">USD ($)</option>
                 <option value="EUR">EUR (€)</option>
                 <option value="GBP">GBP (£)</option>
@@ -429,12 +542,12 @@ export function CompanyPage({
       {/* Employee Modal */}
       <Modal
         open={empOpen}
-        title="Add Employee"
+        title={editingEmp ? `Edit Employee (${editingEmp.employee_code})` : 'Add Employee'}
         onClose={() => setEmpOpen(false)}
         footer={
           <>
             <button type="button" className="btn btn-secondary" onClick={() => setEmpOpen(false)}>Cancel</button>
-            <button type="button" className="btn btn-primary" disabled={saving || !empName || !empEmail || !empTitle} onClick={handleCreateEmployee}>
+            <button type="button" className="btn btn-primary" disabled={saving || !empName || !empEmail || !empTitle} onClick={handleSaveEmployee}>
               Save Employee
             </button>
           </>
@@ -467,19 +580,29 @@ export function CompanyPage({
             <label className="form-label">Monthly Salary</label>
             <input className="input" type="number" value={empSalary} onChange={(e) => setEmpSalary(e.target.value)} />
           </div>
+          {editingEmp && (
+            <div className="form-group">
+              <label className="form-label">Status</label>
+              <select className="select" value={empStatus} onChange={(e) => setEmpStatus(e.target.value as 'active' | 'on_leave' | 'terminated')}>
+                <option value="active">Active</option>
+                <option value="on_leave">On Leave</option>
+                <option value="terminated">Terminated</option>
+              </select>
+            </div>
+          )}
         </div>
       </Modal>
 
       {/* Department Modal */}
       <Modal
         open={deptOpen}
-        title="Create Department"
+        title={editingDept ? `Edit Department (${editingDept.code})` : 'Create Department'}
         onClose={() => setDeptOpen(false)}
         footer={
           <>
             <button type="button" className="btn btn-secondary" onClick={() => setDeptOpen(false)}>Cancel</button>
-            <button type="button" className="btn btn-primary" disabled={saving || !deptCode || !deptName} onClick={handleCreateDepartment}>
-              Create
+            <button type="button" className="btn btn-primary" disabled={saving || !deptCode || !deptName} onClick={handleSaveDepartment}>
+              {editingDept ? 'Save' : 'Create'}
             </button>
           </>
         }
@@ -487,7 +610,7 @@ export function CompanyPage({
         <div className="form-grid">
           <div className="form-group">
             <label className="form-label">Code</label>
-            <input className="input" value={deptCode} onChange={(e) => setDeptCode(e.target.value)} placeholder="e.g. FLEET" />
+            <input className="input" disabled={Boolean(editingDept)} value={deptCode} onChange={(e) => setDeptCode(e.target.value)} placeholder="e.g. FLEET" />
           </div>
           <div className="form-group">
             <label className="form-label">Department Name</label>
