@@ -228,13 +228,14 @@ def update_warehouse(
 @router.delete("/warehouses/{wh_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_warehouse(
     wh_id: int,
+    force: bool = Query(default=False),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("admin")),
 ):
     wh = db.get(Warehouse, wh_id)
     if wh is None:
         raise HTTPException(status_code=404, detail="Warehouse not found")
-    if (
+    referenced = (
         db.scalar(select(PurchaseOrder.id).where(PurchaseOrder.warehouse_id == wh_id).limit(1)) is not None
         or db.scalar(select(SalesOrder.id).where(SalesOrder.warehouse_id == wh_id).limit(1)) is not None
         or db.scalar(
@@ -252,10 +253,27 @@ def delete_warehouse(
             .limit(1)
         )
         is not None
-    ):
+    )
+    if referenced and not force:
         raise HTTPException(
             status_code=400,
             detail="Warehouse is referenced by orders, transfers, or active stock; mark it inactive instead of deleting.",
+        )
+    if referenced and force:
+        po_ids = select(PurchaseOrder.id).where(PurchaseOrder.warehouse_id == wh_id)
+        so_ids = select(SalesOrder.id).where(SalesOrder.warehouse_id == wh_id)
+        tr_ids = select(WarehouseTransfer.id).where(
+            (WarehouseTransfer.from_warehouse_id == wh_id) | (WarehouseTransfer.to_warehouse_id == wh_id)
+        )
+        db.execute(delete(PurchaseOrderItem).where(PurchaseOrderItem.purchase_order_id.in_(po_ids)))
+        db.execute(delete(PurchaseOrder).where(PurchaseOrder.warehouse_id == wh_id))
+        db.execute(delete(SalesOrderItem).where(SalesOrderItem.sales_order_id.in_(so_ids)))
+        db.execute(delete(SalesOrder).where(SalesOrder.warehouse_id == wh_id))
+        db.execute(delete(WarehouseTransferItem).where(WarehouseTransferItem.transfer_id.in_(tr_ids)))
+        db.execute(
+            delete(WarehouseTransfer).where(
+                (WarehouseTransfer.from_warehouse_id == wh_id) | (WarehouseTransfer.to_warehouse_id == wh_id)
+            )
         )
     log_audit(
         db,
@@ -263,7 +281,7 @@ def delete_warehouse(
         action="DELETE",
         entity_type="warehouse",
         entity_id=wh.id,
-        summary=f"Deleted warehouse {wh.code} - {wh.name}",
+        summary=f"Deleted warehouse {wh.code} - {wh.name}" + (" (forced permanent delete)" if referenced else ""),
     )
     db.delete(wh)
     db.commit()

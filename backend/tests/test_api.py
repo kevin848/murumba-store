@@ -543,3 +543,23 @@ def test_warehouse_delete_and_expense_full_update(client: TestClient):
     assert force_del.status_code == 200
     assert force_del.json()["status"] == "deleted"
     assert all(p["id"] != prod_id for p in client.get("/api/products", headers=admin_headers).json())
+
+    # Referenced supplier: blocked by default, permanently deleted with force=true
+    sup_id = client.post(
+        "/api/suppliers",
+        headers=mgr_headers,
+        json={"company_name": "Force Del Supplier", "contact_person": "Test"},
+    ).json()["id"]
+    p2_id = client.post(
+        "/api/products",
+        headers=mgr_headers,
+        json={"sku": "FORCE-SUP-1", "name": "Force Sup Item", "cost_price": 5, "wholesale_price": 10},
+    ).json()["id"]
+    client.post(
+        "/api/purchase-orders",
+        headers=mgr_headers,
+        json={"supplier_id": sup_id, "warehouse_id": 1, "items": [{"product_id": p2_id, "quantity_ordered": 1, "unit_cost": 5}]},
+    )
+    assert client.delete(f"/api/suppliers/{sup_id}", headers=admin_headers).status_code == 400
+    assert client.delete(f"/api/suppliers/{sup_id}?force=true", headers=admin_headers).status_code == 204
+    assert all(s["id"] != sup_id for s in client.get("/api/suppliers", headers=admin_headers).json())

@@ -192,7 +192,22 @@ export function SalesPage({
       await apiRequest(`/api/customers/${c.id}`, { method: 'DELETE' })
       await onReload()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete customer')
+      const msg = err instanceof Error ? err.message : 'Failed to delete customer'
+      if (
+        role === 'admin' &&
+        msg.toLowerCase().includes('sales orders') &&
+        window.confirm(`${msg}\n\nDo you want to PERMANENTLY delete "${c.company_name}" and its sales orders?`)
+      ) {
+        try {
+          await apiRequest(`/api/customers/${c.id}?force=true`, { method: 'DELETE' })
+          await onReload()
+          return
+        } catch (forceErr) {
+          setError(forceErr instanceof Error ? forceErr.message : 'Failed to delete customer')
+          return
+        }
+      }
+      setError(msg)
     }
   }
 

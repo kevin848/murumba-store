@@ -1,8 +1,8 @@
 from datetime import date
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
@@ -103,6 +103,7 @@ def update_supplier(
 @router.delete("/suppliers/{supplier_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_supplier(
     supplier_id: int,
+    force: bool = Query(default=False),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("admin")),
 ):
@@ -110,15 +111,19 @@ def delete_supplier(
     if sup is None:
         raise HTTPException(status_code=404, detail="Supplier not found")
     has_po = db.scalar(select(PurchaseOrder.id).where(PurchaseOrder.supplier_id == supplier_id).limit(1))
-    if has_po is not None:
+    if has_po is not None and not force:
         raise HTTPException(status_code=400, detail="Cannot delete supplier with purchase orders; mark inactive instead")
+    if has_po is not None and force:
+        po_ids = select(PurchaseOrder.id).where(PurchaseOrder.supplier_id == supplier_id)
+        db.execute(delete(PurchaseOrderItem).where(PurchaseOrderItem.purchase_order_id.in_(po_ids)))
+        db.execute(delete(PurchaseOrder).where(PurchaseOrder.supplier_id == supplier_id))
     log_audit(
         db,
         user=current_user,
         action="DELETE",
         entity_type="supplier",
         entity_id=sup.id,
-        summary=f"Deleted supplier {sup.code} - {sup.company_name}",
+        summary=f"Deleted supplier {sup.code} - {sup.company_name}" + (" (forced permanent delete)" if has_po is not None else ""),
     )
     db.delete(sup)
     db.commit()

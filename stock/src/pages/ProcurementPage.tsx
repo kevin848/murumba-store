@@ -191,7 +191,22 @@ export function ProcurementPage({
       await apiRequest(`/api/suppliers/${s.id}`, { method: 'DELETE' })
       await onReload()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete supplier')
+      const msg = err instanceof Error ? err.message : 'Failed to delete supplier'
+      if (
+        role === 'admin' &&
+        msg.toLowerCase().includes('purchase orders') &&
+        window.confirm(`${msg}\n\nDo you want to PERMANENTLY delete "${s.company_name}" and its purchase orders?`)
+      ) {
+        try {
+          await apiRequest(`/api/suppliers/${s.id}?force=true`, { method: 'DELETE' })
+          await onReload()
+          return
+        } catch (forceErr) {
+          setError(forceErr instanceof Error ? forceErr.message : 'Failed to delete supplier')
+          return
+        }
+      }
+      setError(msg)
     }
   }
 

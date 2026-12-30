@@ -1,8 +1,8 @@
 from datetime import timedelta
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
@@ -111,6 +111,7 @@ def update_customer(
 @router.delete("/customers/{customer_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_customer(
     customer_id: int,
+    force: bool = Query(default=False),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("admin")),
 ):
@@ -118,15 +119,19 @@ def delete_customer(
     if cust is None:
         raise HTTPException(status_code=404, detail="Customer not found")
     has_so = db.scalar(select(SalesOrder.id).where(SalesOrder.customer_id == customer_id).limit(1))
-    if has_so is not None:
+    if has_so is not None and not force:
         raise HTTPException(status_code=400, detail="Cannot delete customer with sales orders; mark inactive instead")
+    if has_so is not None and force:
+        so_ids = select(SalesOrder.id).where(SalesOrder.customer_id == customer_id)
+        db.execute(delete(SalesOrderItem).where(SalesOrderItem.sales_order_id.in_(so_ids)))
+        db.execute(delete(SalesOrder).where(SalesOrder.customer_id == customer_id))
     log_audit(
         db,
         user=current_user,
         action="DELETE",
         entity_type="customer",
         entity_id=cust.id,
-        summary=f"Deleted customer {cust.code} - {cust.company_name}",
+        summary=f"Deleted customer {cust.code} - {cust.company_name}" + (" (forced permanent delete)" if has_so is not None else ""),
     )
     db.delete(cust)
     db.commit()

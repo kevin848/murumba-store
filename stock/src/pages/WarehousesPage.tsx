@@ -152,7 +152,22 @@ export function WarehousesPage({
       await apiRequest(`/api/warehouses/${w.id}`, { method: 'DELETE' })
       await onReload()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete warehouse')
+      const msg = err instanceof Error ? err.message : 'Failed to delete warehouse'
+      if (
+        role === 'admin' &&
+        msg.toLowerCase().includes('referenced') &&
+        window.confirm(`${msg}\n\nDo you want to PERMANENTLY delete "${w.name}" and its linked orders, transfers, and stock?`)
+      ) {
+        try {
+          await apiRequest(`/api/warehouses/${w.id}?force=true`, { method: 'DELETE' })
+          await onReload()
+          return
+        } catch (forceErr) {
+          setError(forceErr instanceof Error ? forceErr.message : 'Failed to delete warehouse')
+          return
+        }
+      }
+      setError(msg)
     }
   }
 
