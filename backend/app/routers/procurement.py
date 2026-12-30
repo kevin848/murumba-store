@@ -27,7 +27,7 @@ from app.schemas import (
     SupplierUpdate,
 )
 from app.security import get_current_user, require_roles
-from app.services import log_audit, next_sequence_code, record_stock_movement
+from app.services import get_company_currency, log_audit, next_sequence_code, record_stock_movement
 
 router = APIRouter(prefix="/api", tags=["Suppliers & Purchase Orders"])
 
@@ -230,13 +230,14 @@ def create_purchase_order(
     db.add(po)
     db.flush()
 
+    cur = get_company_currency(db)
     log_audit(
         db,
         user=current_user,
         action="CREATE",
         entity_type="purchase_order",
         entity_id=po.id,
-        summary=f"Created purchase order {po.po_number} for {sup.company_name} (${total_amount})",
+        summary=f"Created purchase order {po.po_number} for {sup.company_name} ({cur} {total_amount})",
     )
     db.commit()
 

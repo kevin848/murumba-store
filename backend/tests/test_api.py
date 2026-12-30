@@ -471,3 +471,55 @@ def test_five_stage_core_workflow(client: TestClient):
         json={"decision": "approve"},
     )
     assert forbidden.status_code == 403
+
+
+def test_warehouse_delete_and_expense_full_update(client: TestClient):
+    admin_headers = _login(client, "admin", "admin123")
+    mgr_headers = _login(client, "manager", "manager123")
+
+    # Create and delete an unused warehouse (admin only)
+    wh_resp = client.post(
+        "/api/warehouses",
+        headers=mgr_headers,
+        json={"code": "WH-TEMP", "name": "Temp Warehouse", "location": "Kigali", "capacity_units": 500},
+    )
+    assert wh_resp.status_code == 201, wh_resp.text
+    wh_id = wh_resp.json()["id"]
+
+    # Manager cannot delete warehouse; admin can
+    assert client.delete(f"/api/warehouses/{wh_id}", headers=mgr_headers).status_code == 403
+    assert client.delete(f"/api/warehouses/{wh_id}", headers=admin_headers).status_code == 204
+
+    # Referenced warehouse (#1 has stock/orders) cannot be deleted
+    blocked = client.delete("/api/warehouses/1", headers=admin_headers)
+    assert blocked.status_code == 400
+
+    # Expense full update (category, vendor, amount, payment_method, status) + delete
+    exp_resp = client.post(
+        "/api/expenses",
+        headers=mgr_headers,
+        json={"category": "logistics", "vendor_or_payee": "Fleet Co", "amount": 250, "status": "pending"},
+    )
+    assert exp_resp.status_code == 201, exp_resp.text
+    exp_id = exp_resp.json()["id"]
+
+    upd_resp = client.patch(
+        f"/api/expenses/{exp_id}",
+        headers=mgr_headers,
+        json={
+            "category": "utilities",
+            "vendor_or_payee": "Power Grid",
+            "amount": 320,
+            "payment_method": "card",
+            "status": "paid",
+        },
+    )
+    assert upd_resp.status_code == 200, upd_resp.text
+    updated = upd_resp.json()
+    assert updated["category"] == "utilities"
+    assert updated["vendor_or_payee"] == "Power Grid"
+    assert float(updated["amount"]) == 320.0
+    assert updated["payment_method"] == "card"
+    assert updated["status"] == "paid"
+
+    assert client.delete(f"/api/expenses/{exp_id}", headers=mgr_headers).status_code == 204

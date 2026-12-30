@@ -29,6 +29,7 @@ from app.schemas import (
 )
 from app.security import get_current_user, require_roles
 from app.services import (
+    get_company_currency,
     get_or_create_stock_row,
     log_audit,
     next_sequence_code,
@@ -306,13 +307,14 @@ def create_sales_order(
     if so.status == "confirmed":
         _reserve_stock_for_order(db, so)
 
+    cur = get_company_currency(db)
     log_audit(
         db,
         user=current_user,
         action="CREATE",
         entity_type="sales_order",
         entity_id=so.id,
-        summary=f"Created {so.order_number} ({so.invoice_number}) for {cust.company_name} (${total_amount})",
+        summary=f"Created {so.order_number} ({so.invoice_number}) for {cust.company_name} ({cur} {total_amount})",
     )
     db.commit()
 
@@ -462,13 +464,14 @@ def record_sales_order_payment(
     else:
         so.payment_status = "paid"
 
+    cur = get_company_currency(db)
     log_audit(
         db,
         user=current_user,
         action="UPDATE",
         entity_type="invoice_payment",
         entity_id=so.id,
-        summary=f"Recorded payment on {so.invoice_number or so.order_number}: ${so.amount_paid} ({so.payment_status})",
+        summary=f"Recorded payment on {so.invoice_number or so.order_number}: {cur} {so.amount_paid} ({so.payment_status})",
     )
     db.commit()
     db.refresh(so)

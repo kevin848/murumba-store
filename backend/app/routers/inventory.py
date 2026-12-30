@@ -9,6 +9,7 @@ from app.database import get_db
 from app.models import (
     Category,
     Product,
+    PurchaseOrder,
     PurchaseOrderItem,
     SalesOrder,
     SalesOrderItem,

@@ -26,7 +26,7 @@ from app.models import (
 )
 from app.schemas import AuditLogOut, ExpenseCreate, ExpenseOut, ExpenseUpdate
 from app.security import get_current_user, require_roles
-from app.services import log_audit, next_sequence_code
+from app.services import log_audit, get_company_currency, next_sequence_code
 
 router = APIRouter(prefix="/api", tags=["Expenses, Financials, Reports & Audit"])
 
@@ -76,13 +76,14 @@ def create_expense(
     )
     db.add(exp)
     db.flush()
+    cur = get_company_currency(db)
     log_audit(
         db,
         user=current_user,
         action="CREATE",
         entity_type="expense",
         entity_id=exp.id,
-        summary=f"Recorded expense {exp.expense_number} ({exp.category}: ${exp.amount})",
+        summary=f"Recorded expense {exp.expense_number} ({exp.category}: {cur} {exp.amount})",
     )
     db.commit()
     exp = db.scalar(
@@ -131,13 +132,14 @@ def delete_expense(
     exp = db.get(Expense, expense_id)
     if exp is None:
         raise HTTPException(status_code=404, detail="Expense not found")
+    cur = get_company_currency(db)
     log_audit(
         db,
         user=current_user,
         action="DELETE",
         entity_type="expense",
         entity_id=exp.id,
-        summary=f"Deleted expense {exp.expense_number} (${exp.amount})",
+        summary=f"Deleted expense {exp.expense_number} ({cur} {exp.amount})",
     )
     db.delete(exp)
     db.commit()
