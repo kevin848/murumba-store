@@ -38,6 +38,11 @@ class PasswordResetConfirm(BaseModel):
     new_password: str = Field(min_length=6)
 
 
+class PasswordChangeRequest(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=6)
+
+
 class InitialSetupRequest(BaseModel):
     company_name: str = Field(min_length=2, max_length=150)
     legal_name: str = ""

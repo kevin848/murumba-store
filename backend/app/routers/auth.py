@@ -31,6 +31,7 @@ from app.schemas import (
     LoginChallengeResponse,
     LoginOTPVerify,
     LoginRequest,
+    PasswordChangeRequest,
     PasswordResetConfirm,
     PasswordResetRequest,
     SetupStatusOut,
@@ -320,6 +321,27 @@ def reset_password(payload: PasswordResetConfirm, db: Session = Depends(get_db))
 @router.get("/auth/me", response_model=UserOut)
 def get_me(current_user: User = Depends(get_current_user)):
     return current_user
+
+
+@router.post("/auth/change-password")
+def change_password(
+    payload: PasswordChangeRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not verify_password(payload.current_password, current_user.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    current_user.password_hash = hash_password(payload.new_password)
+    log_audit(
+        db,
+        user=current_user,
+        action="UPDATE",
+        entity_type="user",
+        entity_id=current_user.id,
+        summary=f"Changed password for account {current_user.username}",
+    )
+    db.commit()
+    return {"message": "Password updated successfully"}
 
 
 @router.get("/users", response_model=list[UserOut])

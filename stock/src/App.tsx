@@ -5,16 +5,18 @@ import {
   Building2,
   LayoutDashboard,
   LogOut,
+  KeyRound,
   Menu,
   RefreshCw,
   ShoppingBag,
   Truck,
+  UserPlus,
   Users,
   Warehouse as WarehouseIcon,
 } from 'lucide-react'
 import { apiRequest, getToken, setToken } from './api'
 import { BrandMark } from './components/BrandMark'
-import { Badge } from './components/UI'
+import { Badge, Modal } from './components/UI'
 import { CompanyPage } from './pages/CompanyPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { FinancePage } from './pages/FinancePage'
@@ -71,6 +73,16 @@ export function App() {
   const [loggingIn, setLoggingIn] = useState(false)
   const [otpChallenge, setOtpChallenge] = useState<{ challenge_token: string; destination: string } | null>(null)
   const [otpCode, setOtpCode] = useState('')
+
+  // Change password & company sub-tab state
+  const [pwOpen, setPwOpen] = useState(false)
+  const [pwCurrent, setPwCurrent] = useState('')
+  const [pwNew, setPwNew] = useState('')
+  const [pwConfirm, setPwConfirm] = useState('')
+  const [pwSaving, setPwSaving] = useState(false)
+  const [pwError, setPwError] = useState('')
+  const [pwSuccess, setPwSuccess] = useState('')
+  const [companySubTab, setCompanySubTab] = useState<'employees' | 'departments' | 'audit' | 'users' | 'profile'>('employees')
 
   // Domain state
   const [company, setCompany] = useState<CompanyProfile | null>(null)
@@ -262,6 +274,43 @@ export function App() {
     void fetchSetupStatus()
   }
 
+  const openChangePassword = () => {
+    setPwCurrent('')
+    setPwNew('')
+    setPwConfirm('')
+    setPwError('')
+    setPwSuccess('')
+    setPwOpen(true)
+  }
+
+  const handleChangePassword = async () => {
+    setPwError('')
+    setPwSuccess('')
+    if (pwNew.length < 6) {
+      setPwError('New password must be at least 6 characters')
+      return
+    }
+    if (pwNew !== pwConfirm) {
+      setPwError('New passwords do not match')
+      return
+    }
+    setPwSaving(true)
+    try {
+      const res = await apiRequest<{ message: string }>('/api/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ current_password: pwCurrent, new_password: pwNew }),
+      })
+      setPwSuccess(res.message || 'Password updated')
+      setPwCurrent('')
+      setPwNew('')
+      setPwConfirm('')
+    } catch (err) {
+      setPwError(err instanceof Error ? err.message : 'Failed to change password')
+    } finally {
+      setPwSaving(false)
+    }
+  }
+
   if (!authChecked) {
     return (
       <div className="login-shell">
@@ -348,6 +397,7 @@ export function App() {
                     type="button"
                     className={`nav-btn ${activeTab === item.id ? 'active' : ''}`}
                     onClick={() => {
+                      if (item.id === 'company') setCompanySubTab('employees')
                       setActiveTab(item.id)
                       setMobileNavOpen(false)
                     }}
@@ -411,6 +461,28 @@ export function App() {
             </div>
           </div>
           <div className="topbar-actions">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              title="Change password"
+              onClick={openChangePassword}
+            >
+              <KeyRound size={14} /> Password
+            </button>
+            {user.role === 'admin' && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                title="Add user account"
+                onClick={() => {
+                  setCompanySubTab('users')
+                  setActiveTab('company')
+                  setMobileNavOpen(false)
+                }}
+              >
+                <UserPlus size={14} /> Add User
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -504,6 +576,7 @@ export function App() {
 
           {activeTab === 'company' && (
             <CompanyPage
+              key={companySubTab}
               company={company}
               departments={departments}
               employees={employees}
@@ -512,10 +585,70 @@ export function App() {
               currency={currency}
               role={user.role}
               onReload={() => loadAll(user)}
+              defaultSubTab={companySubTab}
             />
           )}
         </main>
       </div>
+
+      <Modal
+        open={pwOpen}
+        title="Change Password"
+        onClose={() => setPwOpen(false)}
+        footer={
+          <>
+            <button type="button" className="btn btn-secondary" onClick={() => setPwOpen(false)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={pwSaving || !pwCurrent || !pwNew || !pwConfirm}
+              onClick={() => void handleChangePassword()}
+            >
+              {pwSaving ? 'Updating...' : 'Update Password'}
+            </button>
+          </>
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
+            Signed in as <strong>{user.username}</strong>. Enter your current password and choose a new one.
+          </p>
+          {pwError && <div className="alert-error">{pwError}</div>}
+          {pwSuccess && <div className="alert-success">{pwSuccess}</div>}
+          <div>
+            <label className="form-label">Current Password</label>
+            <input
+              className="input"
+              type="password"
+              autoComplete="current-password"
+              value={pwCurrent}
+              onChange={(e) => setPwCurrent(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="form-label">New Password</label>
+            <input
+              className="input"
+              type="password"
+              autoComplete="new-password"
+              value={pwNew}
+              onChange={(e) => setPwNew(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="form-label">Confirm New Password</label>
+            <input
+              className="input"
+              type="password"
+              autoComplete="new-password"
+              value={pwConfirm}
+              onChange={(e) => setPwConfirm(e.target.value)}
+            />
+          </div>
+        </div>
+      </Modal>
     </div>
   )
 }

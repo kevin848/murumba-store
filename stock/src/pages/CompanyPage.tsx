@@ -13,6 +13,7 @@ export function CompanyPage({
   currency,
   role,
   onReload,
+  defaultSubTab = 'employees',
 }: {
   company: CompanyProfile | null
   departments: Department[]
@@ -22,10 +23,11 @@ export function CompanyPage({
   currency: string
   role: UserRole
   onReload: () => Promise<void>
+  defaultSubTab?: 'employees' | 'departments' | 'audit' | 'users' | 'profile'
 }) {
   const isAdmin = role === 'admin'
   const canManageTeam = role === 'admin' || role === 'manager'
-  const [subTab, setSubTab] = useState<'employees' | 'departments' | 'audit' | 'users' | 'profile'>('employees')
+  const [subTab, setSubTab] = useState<'employees' | 'departments' | 'audit' | 'users' | 'profile'>(defaultSubTab)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [saving, setSaving] = useState(false)
