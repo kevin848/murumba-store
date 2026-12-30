@@ -314,8 +314,18 @@ export function App() {
   if (!authChecked) {
     return (
       <div className="login-shell">
-        <div className="login-card" style={{ textAlign: 'center' }}>
-          Connecting to Murumba Wholesale ERP...
+        <div className="erp-loading-overlay">
+          <div className="erp-loader">
+            <div className="erp-loader-ring" />
+            <BrandMark className="erp-loader-logo" />
+          </div>
+          <div className="erp-loader-title">Murumba's Company Ltd</div>
+          <div className="erp-loader-sub">
+            Connecting to your workspace
+            <span className="erp-dots">
+              <i /><i /><i />
+            </span>
+          </div>
         </div>
       </div>
     )
