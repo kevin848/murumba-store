@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
@@ -478,6 +478,7 @@ def update_product(
 @router.delete("/products/{product_id}")
 def delete_product(
     product_id: int,
+    force: bool = Query(default=False),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("admin")),
 ):
@@ -489,7 +490,7 @@ def delete_product(
         or db.scalar(select(SalesOrderItem.id).where(SalesOrderItem.product_id == product_id).limit(1)) is not None
         or db.scalar(select(WarehouseTransferItem.id).where(WarehouseTransferItem.product_id == product_id).limit(1)) is not None
     )
-    if referenced:
+    if referenced and not force:
         if prod.is_active:
             prod.is_active = False
             log_audit(
@@ -502,13 +503,17 @@ def delete_product(
             )
             db.commit()
         return {"status": "deactivated", "id": prod.id, "sku": prod.sku, "name": prod.name}
+    if referenced and force:
+        db.execute(delete(PurchaseOrderItem).where(PurchaseOrderItem.product_id == product_id))
+        db.execute(delete(SalesOrderItem).where(SalesOrderItem.product_id == product_id))
+        db.execute(delete(WarehouseTransferItem).where(WarehouseTransferItem.product_id == product_id))
     log_audit(
         db,
         user=current_user,
         action="DELETE",
         entity_type="product",
         entity_id=prod.id,
-        summary=f"Deleted SKU {prod.sku} - {prod.name}",
+        summary=f"Deleted SKU {prod.sku} - {prod.name}" + (" (forced permanent delete)" if referenced else ""),
     )
     db.delete(prod)
     db.commit()

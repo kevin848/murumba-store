@@ -243,12 +243,21 @@ export function InventoryPage({
     setError('')
     setNotice('')
     try {
-      const res = await apiRequest<{ status: 'deleted' | 'deactivated'; name: string }>('/api/products/' + p.id, { method: 'DELETE' })
-      setNotice(
-        res.status === 'deactivated'
-          ? `${res.name} has order history, so it was deactivated instead of deleted. Re-activate it from Edit Item if needed.`
-          : `${res.name} deleted from catalog.`,
-      )
+      const res = await apiRequest<{ status: 'deleted' | 'deactivated'; name: string }>(`/api/products/${p.id}`, { method: 'DELETE' })
+      if (res.status === 'deactivated') {
+        const force = window.confirm(
+          `${res.name} has order or transfer history, so it was deactivated instead of deleted.\n\nDo you want to PERMANENTLY delete "${res.name}" and its linked order/transfer line items?`,
+        )
+        if (force) {
+          await apiRequest<{ status: 'deleted' | 'deactivated'; name: string }>(`/api/products/${p.id}?force=true`, { method: 'DELETE' })
+          setNotice(`${res.name} permanently deleted from catalog.`)
+          await onReload()
+          return
+        }
+        setNotice(`${res.name} has order history, so it was deactivated instead of deleted. Re-activate it from Edit Item if needed.`)
+      } else {
+        setNotice(`${res.name} deleted from catalog.`)
+      }
       await onReload()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete product')

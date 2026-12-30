@@ -523,3 +523,23 @@ def test_warehouse_delete_and_expense_full_update(client: TestClient):
     assert updated["status"] == "paid"
 
     assert client.delete(f"/api/expenses/{exp_id}", headers=mgr_headers).status_code == 204
+
+    # Referenced product: soft-deactivates by default, permanently deletes with force=true
+    prod_id = client.post(
+        "/api/products",
+        headers=mgr_headers,
+        json={"sku": "FORCE-DEL-1", "name": "Force Del Item", "cost_price": 5, "wholesale_price": 10},
+    ).json()["id"]
+    client.post(
+        "/api/purchase-orders",
+        headers=mgr_headers,
+        json={"supplier_id": 1, "warehouse_id": 1, "items": [{"product_id": prod_id, "quantity_ordered": 2, "unit_cost": 5}]},
+    )
+    soft_del = client.delete(f"/api/products/{prod_id}", headers=admin_headers)
+    assert soft_del.status_code == 200
+    assert soft_del.json()["status"] == "deactivated"
+
+    force_del = client.delete(f"/api/products/{prod_id}?force=true", headers=admin_headers)
+    assert force_del.status_code == 200
+    assert force_del.json()["status"] == "deleted"
+    assert all(p["id"] != prod_id for p in client.get("/api/products", headers=admin_headers).json())
