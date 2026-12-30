@@ -15,7 +15,14 @@ export function DashboardPage({
   role: UserRole
   onNavigate: (tab: string) => void
 }) {
-  if (!data) return <div className="card">Loading dashboard metrics...</div>
+  if (!data) {
+    return (
+      <div className="card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, padding: '48px 20px', color: 'var(--text-muted)', fontSize: 13, fontWeight: 600 }}>
+        <span className="erp-spinner" style={{ width: 26, height: 26, borderWidth: 3 }} />
+        Loading dashboard metrics…
+      </div>
+    )
+  }
   const { kpis } = data
   const canSeeMoney = role === 'admin' || role === 'manager'
   const outCount = kpis.out_of_stock_count ?? 0

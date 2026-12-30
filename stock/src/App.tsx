@@ -367,6 +367,12 @@ export function App() {
 
   return (
     <div className="erp-shell">
+      {loadingData && !company && (
+        <div className="erp-loading-overlay">
+          <div className="erp-spinner" />
+          <div>Loading workspace…</div>
+        </div>
+      )}
       {mobileNavOpen && (
         <button
           type="button"
@@ -444,6 +450,7 @@ export function App() {
       </aside>
 
       <div className="erp-main">
+        {loadingData && <div className="erp-loading-bar" />}
         <header className="erp-topbar">
           <button
             type="button"

@@ -2280,3 +2280,41 @@ button, input, select, textarea {
   background: #f1f5f9;
   color: #0f172a;
 }
+
+.erp-loading-bar {
+  height: 3px;
+  flex-shrink: 0;
+  background: linear-gradient(90deg, transparent, var(--primary), transparent);
+  background-size: 200% 100%;
+  animation: erpLoadSlide 1.1s linear infinite;
+}
+
+@keyframes erpLoadSlide {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.erp-spinner {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 3px solid #e2e8f0;
+  border-top-color: var(--primary);
+  animation: authSpin 0.8s linear infinite;
+}
+
+.erp-loading-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: rgba(248, 250, 252, 0.82);
+  backdrop-filter: blur(4px);
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
