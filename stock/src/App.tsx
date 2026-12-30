@@ -369,8 +369,17 @@ export function App() {
     <div className="erp-shell">
       {loadingData && !company && (
         <div className="erp-loading-overlay">
-          <div className="erp-spinner" />
-          <div>Loading workspace…</div>
+          <div className="erp-loader">
+            <div className="erp-loader-ring" />
+            <BrandMark className="erp-loader-logo" />
+          </div>
+          <div className="erp-loader-title">{user?.full_name || "Murumba's Company Ltd"}</div>
+          <div className="erp-loader-sub">
+            Loading your workspace
+            <span className="erp-dots">
+              <i /><i /><i />
+            </span>
+          </div>
         </div>
       )}
       {mobileNavOpen && (

@@ -2284,9 +2284,10 @@ button, input, select, textarea {
 .erp-loading-bar {
   height: 3px;
   flex-shrink: 0;
-  background: linear-gradient(90deg, transparent, var(--primary), transparent);
+  background: linear-gradient(90deg, transparent, #14b8a6, var(--primary), #2dd4bf, transparent);
   background-size: 200% 100%;
   animation: erpLoadSlide 1.1s linear infinite;
+  box-shadow: 0 0 10px rgba(20, 184, 166, 0.45);
 }
 
 @keyframes erpLoadSlide {
@@ -2317,4 +2318,66 @@ button, input, select, textarea {
   color: var(--text-muted);
   font-size: 13px;
   font-weight: 600;
+}
+
+.erp-loader {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  display: grid;
+  place-items: center;
+}
+
+.erp-loader-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0 65%, rgba(20, 184, 166, 0.15) 75%, var(--primary) 92%, #2dd4bf 100%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+  animation: authSpin 1s linear infinite;
+}
+
+.erp-loader-logo {
+  width: 46px;
+  height: 46px;
+  animation: erpLoaderPulse 1.6s ease-in-out infinite;
+  filter: drop-shadow(0 6px 18px rgba(15, 118, 110, 0.28));
+}
+
+@keyframes erpLoaderPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(0.9); opacity: 0.7; }
+}
+
+.erp-loader-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+  letter-spacing: 0.2px;
+}
+
+.erp-loader-sub {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.erp-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--primary);
+  display: inline-block;
+  animation: erpDotBounce 1.2s ease-in-out infinite;
+}
+
+.erp-dots i:nth-child(2) { animation-delay: 0.15s; }
+.erp-dots i:nth-child(3) { animation-delay: 0.3s; }
+
+@keyframes erpDotBounce {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+  30% { transform: translateY(-4px); opacity: 1; }
 }
